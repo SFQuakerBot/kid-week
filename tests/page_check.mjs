@@ -38,7 +38,7 @@ const sheet = name => ({
 const props = { EDIT_KEY: 'testkey123' };
 const calendarItems = id => {
   const cal = { 'care@example.com': 'caretaker', 'ada@example.com': 'ada', 'bo@example.com': 'bo' }[id];
-  return { timeZone: 'America/Los_Angeles', items: EVENTS.filter(e => e.cal === cal).map(e => ({ status: 'confirmed', summary: e.title, start: e.allDay ? { date: e.start } : { dateTime: e.start, timeZone: e.tz }, end: e.allDay ? { date: e.end } : { dateTime: e.end } })) };
+  return { timeZone: 'America/Los_Angeles', items: EVENTS.filter(e => e.cal === cal).map(e => ({ status: 'confirmed', summary: e.title, iCalUID: 'uid-' + e.title, start: e.allDay ? { date: e.start } : { dateTime: e.start, timeZone: e.tz }, end: e.allDay ? { date: e.end } : { dateTime: e.end } })) };
 };
 const ctx = {
   SpreadsheetApp: { openById: () => ({ getSheetByName: n => tabs[n] ? sheet(n) : null, insertSheet: n => { tabs[n] = []; return sheet(n); } }) },
@@ -241,6 +241,32 @@ try {
   await p.locator('#undo').click(); await settle();
   await p.waitForFunction(() => /cartwheel/.test(document.querySelector('.track').textContent), null, { timeout: 10000 }).catch(() => {});
   check(tabs.Items.filter(r => /cartwheel/i.test(r[6] || '')).length === 3, 'Undo brings a removed goal back with its times');
+
+  // 3d. Google Calendar wins: change an appointment here, then in the calendar.
+  const eyeLi = p.locator('.day[data-date="2026-12-17"] .it', { hasText: 'appointment' });
+  await eyeLi.locator('.body').click();
+  await p.fill('#edTime', '17:15');
+  await p.locator('#edSave').click();
+  await p.waitForFunction(() => /5:15 pm/.test(document.querySelector('.day[data-date="2026-12-17"]').innerText), null, { timeout: 10000 });
+  await settle();
+  const eyeId = await eyeLi.getAttribute('data-id');
+  check(/\|17:00\|17:45\|/.test(itemRow(eyeId)[13] || ''), `an edited appointment keeps what the calendar said (${itemRow(eyeId)[13]})`);
+  await p.locator('#refresh').click();
+  await p.waitForFunction(() => /Updated from the calendars/.test(document.getElementById('status').textContent), null, { timeout: 15000 });
+  check(itemRow(eyeId)[3] === '17:15', 'calendar unchanged: the change made here stands');
+  const eyeEv = EVENTS.find(e => e.title === 'Ada eye');
+  const eyeWas = { ...eyeEv };
+  Object.assign(eyeEv, { start: '2026-12-17T17:30:00-08:00', end: '2026-12-17T18:15:00-08:00' });
+  await p.locator('#refresh').click();
+  await p.waitForFunction(() => /change from Google Calendar/.test(document.getElementById('status').textContent), null, { timeout: 15000 }).catch(() => {});
+  check(itemRow(eyeId)[3] === '17:30' && itemRow(eyeId)[9] === 'auto', `calendar changed it: the calendar's 5:30 wins (${itemRow(eyeId)[3]}, ${itemRow(eyeId)[9]})`);
+  check(/Changed by Google Calendar/.test(await p.locator(`[data-id="${eyeId}"]`).innerText()), 'the item says it was changed by Google Calendar');
+  await p.locator(`[data-id="${eyeId}"] .lgi`).click();
+  const logText = await p.locator('#lgList').innerText();
+  check(/Overwritten by Google Calendar\. You had 5:15 pm–5:45 pm/.test(logText) && /5:30 pm–6:15 pm/.test(logText), 'the 📜 log shows what was lost and what the calendar says now');
+  await p.locator('#lgClose').click();
+  check(await p.locator('.day[data-date="2026-12-17"] .logs').count() === 1, 'the day shows a 📜 button too');
+  Object.assign(eyeEv, eyeWas);
 
   // 4. Tick something.
   await p.locator('.day[data-date="2026-12-14"] .it', { hasText: 'Clean ears' }).locator('.tick').click();

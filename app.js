@@ -2,14 +2,14 @@
 // edits and refreshes through the family's Google Apps Script (needs the edit
 // key), and prints the week on one Letter landscape page.
 import { CONFIG } from './config.js';
-import { buildWeek, readSettings, mondayOf, weekDates, addDays, weekday, fmtTime, sortItems, mergeAuto, toMin, toHHMM } from './rules.js';
+import { buildWeek, readSettings, mondayOf, weekDates, addDays, weekday, fmtTime, sortItems, mergeAuto, calendarWins, toMin, toHHMM } from './rules.js';
 import { dress, emojiFor, colorFor, colorPair, COLORS, EMOJI_CHOICES, weatherKind, weatherSvg, findIcon, GOAL_EMOJI } from './look.js';
 
 const $ = id => document.getElementById(id);
 // Kinds shown in the day's header and school box, not in its list.
 const BOXED = new Set(['out', 'after', 'pickup', 'home', 'badge', 'noschool']);
 // Never shown as items: old wake-up/bedtime rows, and goal definitions (shown under the week).
-const HIDE = new Set(['wake', 'bed', 'goaldef']);
+const HIDE = new Set(['wake', 'bed', 'goaldef', 'log']);
 // What can be dragged to another day or time (calendar appointments and school facts can't).
 const DRAG = new Set(['writing', 'vt', 'custom', 'goal', 'morning', 'evening']);
 const canDrag = r => DRAG.has(r.kind) && !/-vtappt-/.test(r.id);
@@ -234,24 +234,34 @@ async function refresh(first, quiet) {
       api('read', range()),
       loadSchool(),
     ]);
-    const hidden = saved.items.filter(r => r.source === 'hidden').map(r => r.id);
-    let autos = buildWeek({ settings: S.settings, events: ev.events, schoolDates: school, monday: S.monday, hidden }).map(dress);
+    const build = hidden => buildWeek({ settings: S.settings, events: ev.events, schoolDates: school, monday: S.monday, hidden }).map(dress);
+    // Google Calendar wins over appointments changed or removed on the page,
+    // once the calendar changes them; log rows keep what was lost.
+    const cw = calendarWins(saved.items, build([]), { complete: !(ev.warnings || []).length, stamp: new Date().toISOString() });
+    const back = new Set([...cw.replace.map(r => r.id), ...cw.remove]);
+    const hidden = saved.items.filter(r => r.source === 'hidden' && !back.has(r.id)).map(r => r.id);
+    let autos = build(hidden);
     // Weekly goals from Settings get their icon here (the word list, then the emoji index).
     if (autos.some(r => r.kind.startsWith('goal') && r.emoji === GOAL_EMOJI)) {
       const index = await loadIndex();
       autos = autos.map(r => r.kind.startsWith('goal') && r.emoji === GOAL_EMOJI ? { ...r, emoji: findIcon(r.title, index) || GOAL_EMOJI } : r);
     }
-    const rows = mergeAuto(saved.items, autos);
-    const touchUps = saved.items.filter(r => r.source !== 'auto' && (!r.emoji || !r.color)).map(dress);
-    const res = await api('replaceAuto', { kids: S.settings.kids.map(k => k.id), rows, upserts: touchUps, ...range() });
+    const kept = saved.items.filter(r => !back.has(r.id));
+    const rows = [...mergeAuto(kept, autos), ...cw.logs];
+    const touchUps = kept.filter(r => r.source !== 'auto' && (!r.emoji || !r.color)).map(dress);
+    const replaced = cw.replace.map(r => ({ ...(autos.find(a => a.id === r.id) || r), done: r.done || '' }));
+    const res = await api('replaceAuto', { kids: S.settings.kids.map(k => k.id), rows, upserts: [...touchUps, ...replaced], ...range() });
     S.items = res.items;
+    if (cw.remove.length) S.items = (await api('save', { upserts: [], deletes: cw.remove, ...range() })).items;
     render();
     const calName = c => c === 'parent' ? 'your own calendar' : (S.settings.kids.find(k => k.id === c) || {}).name || c;
     let warn = (ev.warnings || []).map(w => calName(w.cal)).join(', ');
     if (warn) warn = `Updated, but could not read: ${warn}`;
     // A Google script older than version 2 ignores parent_calendars.
     else if (S.settings.global.parent_calendars && !(ev.version >= 2)) warn = 'Updated, but your own calendar is not read yet: update the Google script (README, step "Updating the script")';
-    status(warn || 'Updated from the calendars ✓', !!warn);
+    // A Google script older than version 3 doesn't keep the calendar snapshots calendarWins needs.
+    else if (!(ev.version >= 3)) warn = 'Updated, but changes from Google Calendar to items you edited are not noticed yet: update the Google script (README, step "Updating the script")';
+    status(warn || (cw.logs.length ? `Updated from the calendars ✓ (${cw.logs.length} change${cw.logs.length > 1 ? 's' : ''} from Google Calendar, see 📜)` : 'Updated from the calendars ✓'), !!warn);
     if (!quiet) toast(first ? 'Week filled in' : 'Updated');
   } catch (e) { status('Refresh failed: ' + e.message, true); }
   finally { busy(false); }
@@ -342,8 +352,10 @@ function dayCard(d, isToday, canEdit) {
       h('span', { class: 'big', text: ns ? ns.emoji : '🏡' }), h('b', { text: 'No school' }), why ? h('span', { class: 'why', text: why }) : null);
   }
 
+  const logs = S.items.filter(r => r.kid === S.kid && r.date === d && r.kind === 'log');
   const list = h('ul', { class: 'items' }, rows.filter(r => !BOXED.has(r.kind)).map(r => itemRow(r, canEdit)));
-  const foot = h('div', { class: 'addrow' }, canEdit ? [
+  const logBtn = logs.length ? h('button', { class: 'logs', title: 'Changes from Google Calendar', onclick: () => openLog(d) }, `📜 ${logs.length}`) : null;
+  const foot = h('div', { class: 'addrow' }, logBtn, canEdit ? [
     h('button', { class: 'add', onclick: () => openEditor(null, d) }, '+ Add'),
     hidden.length ? h('button', { class: 'hid', onclick: () => save(hidden.map(r => ({ ...r, source: 'auto' }))) }, `Show ${hidden.length} removed`) : null,
   ] : []);
@@ -363,7 +375,10 @@ function itemRow(r, canEdit) {
       r.time ? h('span', { class: 'tm', text: fmtTime(r.time) }) : null,
       h('span', { class: 'te', text: r.time && r.end ? 'to ' + fmtTime(r.end) : '' }),
       h('span', { class: 'tt', text: r.title }),
-      r.note ? h('span', { class: 'nt', text: r.note }) : null),
+      r.note ? h('span', { class: 'nt', text: r.note }) : null,
+      S.items.some(x => x.kind === 'log' && x.id.startsWith(r.id + '~log~')) ? h('span', { class: 'cw', text: '📅 Changed by Google Calendar' }) : null),
+    S.items.some(x => x.kind === 'log' && x.id.startsWith(r.id + '~log~'))
+      ? h('button', { class: 'lgi', 'aria-label': 'What Google Calendar changed', title: 'What Google Calendar changed', onclick: () => openLog(r.date, r.id) }, '📜') : null,
     dr && r.time ? h('span', { class: 'rs', title: 'Drag to change when it ends', 'aria-hidden': 'true' }) : null);
 }
 
@@ -681,6 +696,21 @@ function endDrag(commitIt) {
   }
 }
 
+// ---------- the log of what Google Calendar overwrote ----------
+function openLog(d, itemId) {
+  const logs = S.items.filter(r => r.kid === S.kid && r.date === d && r.kind === 'log' && (!itemId || r.id.startsWith(itemId + '~log~')))
+    .sort((a, b) => a.updated < b.updated ? 1 : -1);
+  const stamp = t => t ? new Date(t).toLocaleString('en-US', { timeZone: CONFIG.tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  $('lgTitle').textContent = `Changes from Google Calendar · ${weekday(d)} ${md(d)}`;
+  $('lgList').replaceChildren(...logs.map(r => h('li', {},
+    h('div', { class: 'lgh' }, h('span', { text: '📜' }), h('b', { text: r.title }), r.time ? h('span', { class: 'lgt', text: fmtTime(r.time) }) : null),
+    h('p', { text: r.note }),
+    h('span', { class: 'lgw', text: stamp(r.updated) }))));
+  $('lgClear').hidden = !editable() || !logs.length;
+  $('lgClear').onclick = () => { $('lg').close(); commit([], logs.map(r => r.id)); };
+  $('lg').showModal();
+}
+
 // ---------- editor ----------
 const ED = { row: null, date: null, emoji: '', color: '', picked: false, days: new Set() };
 
@@ -817,6 +847,7 @@ function start() {
   addEventListener('afterprint', endPrint);
   wireEditor();
   wireGoals();
+  $('lgClose').onclick = () => $('lg').close();
   wireDrag();
   setUrl();
   load();

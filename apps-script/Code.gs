@@ -15,8 +15,9 @@
 
 var SHEET_ID = '1QnNm7UCMIQXy8pQeR_YxDp1S6JupIgcsfD369ONt-GQ';
 var PAGE_URL = 'https://sfquakerbot.github.io/kid-week/';
-var VERSION = 2;
-var COLS = ['id', 'kid', 'date', 'time', 'end', 'emoji', 'title', 'kind', 'color', 'source', 'done', 'note', 'updated'];
+var VERSION = 3;
+// cal (version 3): what Google Calendar said about an appointment when its row was built.
+var COLS = ['id', 'kid', 'date', 'time', 'end', 'emoji', 'title', 'kind', 'color', 'source', 'done', 'note', 'updated', 'cal'];
 
 function doGet(e) { return handle_((e && e.parameter) || {}); }
 
@@ -250,6 +251,7 @@ function clean_(r, stamp) {
 
 function writeAll_(rows) {
   var sh = itemsTab_();
+  sh.getRange(1, 1, 1, COLS.length).setValues([COLS]); // keeps the header in step when a column is added
   var last = sh.getLastRow();
   if (last > 1) sh.getRange(2, 1, last - 1, COLS.length).clearContent();
   rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.kid < b.kid ? -1 : a.kid > b.kid ? 1 : 0; });

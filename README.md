@@ -27,6 +27,7 @@ A weekly schedule page for kids. It shows each day's routines and after-school p
   - **+ Goal** (under the week) adds a goal for this week: what, how many times, how long. It goes on the least busy days right away with a 🦫, then the page looks the words up (its own word list, then `emoji-index.json`) and swaps in a matching icon. Tap the goal's name to change or delete it.
 - **Refresh** reads the calendars again and rebuilds the default rows. Edited, removed and added rows stay as they are.
   - A **removed** calendar appointment stays removed and is left out entirely: it no longer moves home time or counts as vision therapy. "Show N removed" under that day brings it back.
+  - **Google Calendar wins:** an appointment changed or removed on the page keeps that change only while the calendar's event stays the same. Once the calendar changes it (time, title or day), Refresh puts the calendar's version back, the item says "📅 Changed by Google Calendar", and a 📜 log line keeps what was lost (also under the day, 📜 N). If the calendar deletes it, the changed item goes and the log line stays on that day. If a calendar can't be read, nothing is overwritten. Needs the Google script at version 3 (it keeps what the calendar said in the Items tab's `cal` column).
   - A week with nothing in it fills itself the first time someone with the edit link opens it.
   - **Refresh on open:** a week that isn't over and was last checked more than an hour ago checks the calendars again, in the background, whenever the edit link opens it. Nothing checks on a schedule.
   - "Back to default" on a changed item lets Refresh rebuild it.
@@ -85,7 +86,7 @@ One row per value: `kid | key | value | note`. A kid of `*` means everyone. Blan
 
 ## Items tab (written by the page; edit on the page, not here)
 
-`id | kid | date | time | end | emoji | title | kind | color | source | done | note | updated`
+`id | kid | date | time | end | emoji | title | kind | color | source | done | note | updated | cal`
 
 `source` is `auto` (built by Refresh), `edited`, `hidden` or `custom`. Refresh replaces only `auto` rows. All cells are plain text.
 

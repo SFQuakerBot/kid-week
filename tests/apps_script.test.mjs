@@ -146,7 +146,7 @@ test("a parent's calendar: only events naming a kid, or with her as a guest, lea
   g.ctx.setup(); const k = g.props.EDIT_KEY;
   const r = g.post({ a: 'events', k, from: '2026-12-14', to: '2026-12-20' });
   assert.equal(r.ok, true);
-  assert.equal(r.version, 2);
+  assert.equal(r.version, 3);
   assert.deepEqual(r.warnings, []);
   const got = r.events.filter(e => e.cal === 'parent').map(e => e.title + ' -> ' + e.kids.join(','));
   assert.deepEqual(got, [
@@ -159,4 +159,13 @@ test("a parent's calendar: only events naming a kid, or with her as a guest, lea
   const asked = g.calls.find(c => c.id === 'pat@example.com' && c.opts.singleEvents).opts.fields;
   assert.match(asked, /attendees\(email\)/);
   assert.doesNotMatch(g.calls.find(c => c.id === 'bo@example.com' && c.opts.singleEvents).opts.fields, /attendees/, "guest lists are read only on a parent's calendar");
+});
+
+test('the Items header gains the cal column, and cal is saved', () => {
+  const g = fakeGoogle({ settings: SETTINGS, calendars: CALS });
+  g.ctx.setup(); const k = g.props.EDIT_KEY;
+  g.tabs.Items.values[0] = ['id', 'kid', 'date', 'time', 'end', 'emoji', 'title', 'kind', 'color', 'source', 'done', 'note', 'updated'];
+  const r = g.post({ a: 'save', k, from: '2026-12-14', to: '2026-12-20', upserts: [row('ada-2026-12-14-appt-x', '2026-12-14', { kind: 'appt', source: 'edited', cal: 'u1|2026-12-14|16:00|17:00|Swim' })] });
+  assert.equal(g.tabs.Items.values[0].at(-1), 'cal');
+  assert.equal(r.items[0].cal, 'u1|2026-12-14|16:00|17:00|Swim');
 });

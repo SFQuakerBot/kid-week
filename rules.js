@@ -192,7 +192,7 @@ export function buildWeek({ settings, events, schoolDates, monday, hidden }) {
     const add = (date, kind, extra) => kidRows.push({
       id: extra.id || `${k.id}-${date}-${extra.idSuffix || kind}`, kid: k.id, date, kind,
       time: extra.time || '', end: extra.end || '', title: extra.title, note: extra.note || '',
-      emoji: '', color: '', source: 'auto', done: '',
+      emoji: '', color: '', source: 'auto', done: '', cal: extra.cal || '',
     });
     const defaults = dayMap(k.after_school), badges = dayList(k.badges);
     const bedtime = toMin(k.bedtime) ?? 21 * 60;
@@ -254,7 +254,7 @@ export function buildWeek({ settings, events, schoolDates, monday, hidden }) {
         const vt = e.cal === k.id && isVt(k, e.title);
         add(d, vt ? 'vt' : 'appt', {
           idSuffix: (vt ? 'vtappt-' : 'appt-') + slug(e.title), time: e.time, end: e.end,
-          title: vt ? 'Vision therapy appointment' : cleanTitle(e.title, kids),
+          title: vt ? 'Vision therapy appointment' : cleanTitle(e.title, kids), cal: calSnap(e),
         });
       }
 
@@ -338,6 +338,46 @@ export function sortItems(a, b) {
   const ta = toMin(a.time), tb = toMin(b.time);
   if ((ta == null) !== (tb == null)) return ta == null ? -1 : 1;
   return (ta ?? 0) - (tb ?? 0) || (KIND_ORDER[a.kind] ?? 11) - (KIND_ORDER[b.kind] ?? 11) || String(a.title).localeCompare(b.title);
+}
+
+// What Google Calendar said about an appointment when its row was built:
+// "uid|date|time|end|title". An edited row keeps the snapshot it was edited
+// from, so Refresh can tell whether the calendar changed since.
+export function calSnap(e) {
+  return e.uid ? [e.uid, e.date, e.time || '', e.end || '', String(e.title || '').slice(0, 80)].join('|') : '';
+}
+const snapParts = c => { const p = String(c || '').split('|'); return { uid: p[0], date: p[1], time: p[2], end: p[3], title: p.slice(4).join('|') }; };
+const when = (t, e) => t ? fmtTime(t) + (e ? '–' + fmtTime(e) : '') : 'any time';
+
+// Google Calendar wins: an appointment someone changed or removed on the page
+// goes back to the calendar's version once the calendar changes it, and a
+// 'log' row keeps what was lost. If the calendar no longer has it, the changed
+// row goes and the log row stays on that day. complete: every calendar was
+// read (if one wasn't, nothing is changed, so nothing is lost by mistake).
+// Returns autos to put back over saved rows (replace), ids to delete, log rows.
+export function calendarWins(saved, autos, { complete = true, stamp = '' } = {}) {
+  const replace = [], remove = [], logs = [];
+  const uidOf = r => snapParts(r.cal).uid;
+  for (const r of saved) {
+    if (!(r.source === 'edited' || r.source === 'hidden') || !r.cal || !uidOf(r)) continue;
+    const a = autos.find(x => x.kid === r.kid && x.cal && uidOf(x) === uidOf(r));
+    if (a && a.cal === r.cal) continue; // the calendar hasn't changed: the page's change stands
+    if (!a && !complete) continue;
+    const had = `${when(r.time, r.end)}, "${r.title}"`;
+    let line;
+    if (!a) line = r.source === 'hidden' ? 'Google Calendar no longer has this event (you had removed it).'
+      : `Google Calendar no longer has this event, so your version (${had}) was removed.`;
+    else line = r.source === 'hidden' ? `You had removed this. Google Calendar changed it (now ${when(a.time, a.end)}, "${a.title}"${a.date !== r.date ? ' on ' + a.date : ''}), so it is back.`
+      : `Overwritten by Google Calendar. You had ${had}${a.date !== r.date ? ' on ' + r.date : ''}; the calendar now says ${when(a.time, a.end)}, "${a.title}".`;
+    if (a) {
+      if (a.id === r.id) replace.push({ ...a, done: r.done || '' });
+      else remove.push(r.id);
+    } else remove.push(r.id);
+    const at = a || r;
+    logs.push({ id: `${at.id}~log~${(stamp || 'x').replace(/\D/g, '').slice(0, 14)}${logs.length}`, kid: r.kid, date: at.date, time: at.time || '', end: '',
+      emoji: '📜', title: at.title, kind: 'log', color: '', source: 'custom', done: '', note: line, cal: '' });
+  }
+  return { replace, remove, logs };
 }
 
 // Merge freshly built auto rows with what is saved: edits, hides and custom

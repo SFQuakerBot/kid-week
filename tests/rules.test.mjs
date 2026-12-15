@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap, expandShared, normEvents, toMin, weekday } from '../rules.js';
+import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap, expandShared, normEvents, toMin, weekday, calendarWins } from '../rules.js';
 import { dress, emojiFor } from '../look.js';
 import { SETTINGS, EVENTS, SCHOOL } from './fixtures.mjs';
 
@@ -208,4 +208,54 @@ test('a weekly goal from Settings: 2 × 10 min on the weekend, every week', () =
   }
   const sat = buildWeek({ settings: sg, events: EVENTS, schoolDates: SCHOOL, monday: '2026-12-14' }).find(r => r.kind === 'goal' && r.date === '2026-12-19');
   assert.equal(sat.time, '09:30', 'after the 9:00 vision therapy');
+});
+
+test('Google Calendar wins over a changed appointment, and a log keeps what was lost', () => {
+  const withUid = evs => evs.map(e => ({ ...e, uid: 'uid-' + e.title.replace(/ /g, '') }));
+  const build = evs => buildWeek({ settings, events: withUid(evs), schoolDates: SCHOOL, monday: '2026-12-14' }).map(dress);
+  const A = build(EVENTS);
+  const swim = A.find(r => r.kid === 'bo' && r.kind === 'appt' && r.title === 'Swim');
+  assert.match(swim.cal, /^uid-B-Swim\|2026-12-16\|16:00\|16:30\|B - Swim$/);
+  const mine = { ...swim, time: '16:15', title: 'Swim lesson', source: 'edited' };
+
+  // 1. The calendar did not change: the page's change stands.
+  let cw = calendarWins([mine], build(EVENTS));
+  assert.deepEqual([cw.replace.length, cw.remove.length, cw.logs.length], [0, 0, 0]);
+
+  // 2. The calendar moved swim to 4:30: the calendar's version comes back, with a log.
+  const moved = EVENTS.map(e => e.title === 'B - Swim' ? { ...e, start: '2026-12-16T16:30:00-08:00', end: '2026-12-16T17:15:00-08:00' } : e);
+  cw = calendarWins([{ ...mine, done: '1' }], build(moved), { stamp: '2026-12-15T10:00:00Z' });
+  assert.equal(cw.replace.length, 1);
+  assert.equal(cw.replace[0].time, '16:30');
+  assert.equal(cw.replace[0].title, 'Swim');
+  assert.equal(cw.replace[0].done, '1', 'the tick stays');
+  assert.equal(cw.logs.length, 1);
+  assert.match(cw.logs[0].id, new RegExp('^' + swim.id + '~log~'));
+  assert.match(cw.logs[0].note, /Overwritten by Google Calendar\. You had 4:15 pm–4:30 pm, "Swim lesson"; the calendar now says 4:30 pm–5:15 pm, "Swim"/);
+
+  // 3. The calendar renamed it: a new item, the old changed one goes, the log sits on the new one.
+  const renamed = EVENTS.map(e => e.title === 'B - Swim' ? { ...e, title: 'B - Swim team' } : e);
+  const R = build(renamed).map(r => r.cal.startsWith('uid-B-Swimteam') ? { ...r, cal: r.cal.replace('uid-B-Swimteam', 'uid-B-Swim') } : r);
+  cw = calendarWins([mine], R);
+  assert.deepEqual(cw.remove, [swim.id]);
+  assert.match(cw.logs[0].id, /swim-team~log~/);
+
+  // 4. Gone from the calendar: the changed row goes, the log stays on that day.
+  cw = calendarWins([mine], build(EVENTS.filter(e => e.title !== 'B - Swim')));
+  assert.deepEqual(cw.remove, [swim.id]);
+  assert.equal(cw.logs[0].date, '2026-12-16');
+  assert.match(cw.logs[0].note, /no longer has this event/);
+
+  // 5. A calendar could not be read: nothing changes.
+  cw = calendarWins([mine], build(EVENTS.filter(e => e.title !== 'B - Swim')), { complete: false });
+  assert.deepEqual([cw.replace.length, cw.remove.length, cw.logs.length], [0, 0, 0]);
+
+  // 6. Removed on the page, then changed in the calendar: it comes back.
+  cw = calendarWins([{ ...swim, source: 'hidden' }], build(moved));
+  assert.equal(cw.replace.length, 1);
+  assert.match(cw.logs[0].note, /You had removed this/);
+
+  // 7. Rows from before snapshots existed are left alone.
+  cw = calendarWins([{ ...mine, cal: '' }], build(moved));
+  assert.deepEqual([cw.replace.length, cw.remove.length, cw.logs.length], [0, 0, 0]);
 });
