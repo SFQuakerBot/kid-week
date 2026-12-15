@@ -1,0 +1,25 @@
+name: check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/rules.test.mjs tests/apps_script.test.mjs
+      - run: node tests/page_check.mjs tests/out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page-check
+          path: tests/out/
+          retention-days: 14

@@ -1,0 +1,80 @@
+# Kid week
+
+A weekly schedule page for kids. It shows each day's routines and after-school plan, and when they'll get home. A Print button fits the week on one Letter landscape page for the fridge.
+
+- **Page:** https://sfquakerbot.github.io/kid-week/ (GitHub Pages, this repo)
+- **Data:** a Google Sheet (`config.js` has its ID) with two tabs, **Settings** and **Items**. The family's names, calendars and times live only there. This repo holds code, never a family's data.
+- **Backend:** a small Google Apps Script (`apps-script/`) that runs as the person whose calendars it reads. It reads those calendars and saves edits from the page.
+
+## What it does
+
+- **Every day:** wake-up and morning tasks, then bedtime and evening tasks. On school days it also shows when school is out (from the school calendar), ED or Carpool, pickup time, and home time.
+  - **Pickup** is the caretaker calendar's "Pickup" event start + 30 min.
+  - **Home** is pickup + 30 min. If a kid has an appointment that afternoon, home is the appointment's end + 30 min instead.
+  - **ED or Carpool:** Carpool when pickup is at dismissal, ED when it's later. With no pickup event, it uses the dismissal-form default from Settings.
+- **Badges** (Share day, PE day) on the school days Settings names.
+- **Vision therapy** on N of 7 days. An appointment on the kid's calendar counts as one; the rest go on the least busy days.
+- **Writing:** N sessions on the days the kid gets home earliest.
+- **Weather:** emoji plus the day's high and low, from Open-Meteo (free, no key).
+- **Editing (edit link only):**
+  - Tap any item to change its time, words, emoji or colour, or to remove it.
+  - "+ Add" puts a special item on one or more days, and picks an emoji from its words.
+  - Tick boxes mark items done.
+- **Refresh** reads the calendars again and rebuilds the default rows. Edited, removed and added rows stay as they are.
+  - A week with nothing in it fills itself the first time someone with the edit link opens it.
+  - "Back to default" on a changed item lets Refresh rebuild it.
+- **Print** scales the type so the week fills one page, then opens the browser's print dialog.
+
+Anyone with the page link can view and print. Only devices that opened the **edit link** (`…/kid-week/#k=<key>`; the key is kept in that browser) can change things.
+
+## Setting up the Google script (once, by the calendar owner)
+
+1. Open https://script.google.com/home/projects/create, signed in as the account that owns the calendars. Name the project "Kid week".
+2. **Project Settings** (gear icon): tick **Show "appsscript.json" manifest file in editor**.
+3. **Editor:** replace `appsscript.json` with [`apps-script/appsscript.json`](apps-script/appsscript.json), and `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs). Save.
+4. **Deploy → New deployment:**
+   1. Under **Select type**, choose **Web app**. Set **Execute as: Me** and **Who has access: Anyone**.
+   2. Click **Deploy** and allow the permissions. Google warns that it hasn't verified the app: choose **Advanced → Go to Kid week**.
+   3. Copy the **Web app URL** (it ends in `/exec`) into the Settings tab as `* | backend_url`.
+5. **Run → `setup`:** the Execution log lists each calendar as OK or not, and prints the **edit link**. Open it on each device that should edit. To cut every device off, run `newKey`, then `setup` again.
+
+If Code.gs changes later: paste the new version, then go to **Deploy → Manage deployments**, click the pencil, set **Version: New version**, and **Deploy**. The URL stays the same.
+
+## Settings tab
+
+One row per value: `kid | key | value | note`. A kid of `*` means everyone. Blank values are ignored.
+
+| key | who | example | meaning |
+|---|---|---|---|
+| `caretaker_calendar` | `*` | `Caretaker Calendar` | Calendar whose "Pickup" events set pickup. A name as shown in Google Calendar, or an address |
+| `family_calendar` | `*` | `Family` | Its timed events show on every kid's week |
+| `pickup_title` | `*` | `Pickup` | Word that marks the pickup event |
+| `pickup_after_min`, `travel_min` | `*` | `30` | Minutes from the event's start to pickup; minutes from pickup to home |
+| `early:YYYY-MM-DD` | `*` | `11:30` | Early-dismissal time on that date |
+| `weather_lat`, `weather_lon` | `*` | `37.76`, `-122.41` | Forecast location |
+| `backend_url` | `*` | `https://script.google.com/…/exec` | The script's web app URL |
+| `name`, `order`, `color` | kid | `Ada`, `1`, `#2D6FD1` | Tab label, tab order, page colour |
+| `calendar` | kid | `Ada Calendar` | The kid's own calendar: appointments, trips |
+| `dismissal`, `dismissal_wed` | kid | `15:00`, `14:00` | School-out times |
+| `after_school` | kid | `Mon=ED; Fri=Carpool` | Dismissal-form default per weekday (`With <sibling>` works too) |
+| `badges` | kid | `Mon=Share day; Thu=PE day` | Chips on school days |
+| `wake`, `morning` | kid | `07:00`, `Clean ears` | Wake time; morning tasks, separated by `;` |
+| `bedtime`, `evening` | kid | `19:30`, `Take medicine` | Bedtime; evening tasks |
+| `writing_min_week`, `writing_sessions` | kid | `20`, `2` | Weekly writing goal, split into sessions |
+| `vt_days_week`, `vt_match`, `vt_exclude` | kid | `5`, `eye\|vision`, `exam` | Vision therapy days a week; which calendar events count |
+| `weekend_task_time` | kid | `09:00` | Default time for tasks on days without school |
+
+## Items tab (written by the page; edit on the page, not here)
+
+`id | kid | date | time | end | emoji | title | kind | color | source | done | note | updated`
+
+`source` is `auto` (built by Refresh), `edited`, `hidden` or `custom`. Refresh replaces only `auto` rows. All cells are plain text.
+
+## Tests
+
+```bash
+node --test tests/rules.test.mjs tests/apps_script.test.mjs   # rules and the script, made-up family
+node tests/page_check.mjs                                     # the page in Chromium: fill, add, edit, refresh, phone, print = 1 page
+```
+
+The page check runs the real `Code.gs` in Node behind fake Google services. Screenshots and PDFs go to `tests/out/`. CI runs everything on each push.

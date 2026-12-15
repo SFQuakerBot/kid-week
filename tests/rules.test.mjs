@@ -1,0 +1,125 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap } from '../rules.js';
+import { dress, emojiFor } from '../look.js';
+import { SETTINGS, EVENTS, SCHOOL } from './fixtures.mjs';
+
+const settings = readSettings(SETTINGS);
+const week = monday => buildWeek({ settings, events: EVENTS, schoolDates: SCHOOL, monday }).map(dress);
+const W1 = week('2026-12-14'), W2 = week('2026-12-21');
+const get = (rows, kid, date, kind) => rows.filter(r => r.kid === kid && r.date === date && r.kind === kind);
+const one = (rows, kid, date, kind) => { const r = get(rows, kid, date, kind); assert.equal(r.length, 1, `${kid} ${date} ${kind}: ${r.length}`); return r[0]; };
+
+test('helpers', () => {
+  assert.equal(mondayOf('2026-12-20'), '2026-12-14');
+  assert.equal(mondayOf('2026-12-14'), '2026-12-14');
+  assert.equal(fmtTime('15:30'), '3:30 pm');
+  assert.equal(fmtTime('07:00'), '7:00 am');
+  assert.equal(fmtTime('12:00'), '12:00 pm');
+  assert.equal(cleanTitle('Ada Ski School', settings.kids), 'Ski School');
+  assert.equal(cleanTitle('B - Swim', settings.kids), 'Swim');
+  assert.deepEqual(dayMap('Mon=ED; Fri=Carpool'), { Mon: 'ED', Fri: 'Carpool' });
+});
+
+test('pickup is the caretaker event start + 30, home + 30 more', () => {
+  assert.equal(one(W1, 'ada', '2026-12-14', 'out').time, '15:00');
+  assert.equal(one(W1, 'ada', '2026-12-14', 'pickup').time, '16:00');
+  assert.equal(one(W1, 'ada', '2026-12-14', 'home').time, '16:30');
+  assert.equal(one(W1, 'ada', '2026-12-14', 'after').title, 'ED');
+});
+
+test('Wednesday early dismissal and a sister\'s appointment push home later', () => {
+  assert.equal(one(W1, 'ada', '2026-12-16', 'out').time, '14:00');
+  assert.equal(one(W1, 'ada', '2026-12-16', 'pickup').time, '15:15');
+  const home = one(W1, 'ada', '2026-12-16', 'home');
+  assert.equal(home.time, '17:00');
+  assert.equal(home.note, "after Bo's swim");
+});
+
+test('a vision therapy appointment counts, home after it; an exam does not', () => {
+  const vt = one(W1, 'ada', '2026-12-17', 'vt');
+  assert.equal(vt.title, 'Vision therapy appointment');
+  assert.equal(one(W1, 'ada', '2026-12-17', 'home').time, '18:15');
+  assert.equal(get(W1, 'ada', '2026-12-15', 'vt').length, 0, 'exam day gets no appointment row');
+  assert.equal(W1.filter(r => r.kid === 'ada' && r.kind === 'vt').length, 5);
+});
+
+test('vision therapy skips the 2 busiest days', () => {
+  const vtDays = W1.filter(r => r.kid === 'ada' && r.kind === 'vt').map(r => r.date).sort();
+  // Busiest by home time: Tue 5:00 and Wed 5:00 (Thu is the appointment).
+  assert.deepEqual(vtDays, ['2026-12-14', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']);
+});
+
+test('writing: 2 × 10 min on the days she is home earliest', () => {
+  const w = W1.filter(r => r.kid === 'ada' && r.kind === 'writing');
+  assert.deepEqual(w.map(r => r.date).sort(), ['2026-12-14', '2026-12-18']);
+  assert.ok(w.every(r => r.title === 'Writing · 10 min'));
+  assert.equal(one(W1, 'ada', '2026-12-14', 'writing').time, '16:45', 'after vision therapy');
+});
+
+test('early dismissal day uses the time from Settings and the form default', () => {
+  assert.equal(one(W1, 'ada', '2026-12-18', 'out').time, '11:30');
+  assert.equal(one(W1, 'ada', '2026-12-18', 'out').title, 'Out early');
+  assert.equal(one(W1, 'ada', '2026-12-18', 'after').title, 'Carpool');
+  assert.equal(one(W1, 'ada', '2026-12-18', 'pickup').time, '11:30');
+  assert.equal(one(W1, 'bo', '2026-12-18', 'after').title, 'With Ada');
+  assert.equal(one(W1, 'bo', '2026-12-18', 'pickup').time, '11:30');
+});
+
+test('younger sister: ED when picked up later than her own dismissal', () => {
+  assert.equal(one(W1, 'bo', '2026-12-14', 'after').title, 'ED');
+  assert.equal(one(W1, 'bo', '2026-12-16', 'home').note, 'after swim');
+  assert.equal(get(W1, 'bo', '2026-12-14', 'wake').length, 0, 'no routine set, none shown');
+});
+
+test('badges only on school days, routines every day', () => {
+  assert.equal(one(W1, 'ada', '2026-12-14', 'badge').title, 'Share day');
+  assert.equal(get(W1, 'ada', '2026-12-17', 'badge')[0].title, 'PE day');
+  assert.equal(get(W2, 'ada', '2026-12-28', 'badge').length, 0);
+  for (const d of ['2026-12-14', '2026-12-19', '2026-12-25']) {
+    const rows = d < '2026-12-21' ? W1 : W2;
+    assert.equal(one(rows, 'ada', d, 'wake').time, '07:00');
+    assert.equal(one(rows, 'ada', d, 'morning').title, 'Clean ears');
+    assert.equal(one(rows, 'ada', d, 'evening').title, 'Take medicine');
+    assert.equal(one(rows, 'ada', d, 'bed').time, '19:30');
+  }
+});
+
+test('break week: no school chip, events in their own time zone', () => {
+  assert.equal(one(W2, 'ada', '2026-12-21', 'noschool').title, 'No school: Winter break');
+  assert.equal(get(W2, 'ada', '2026-12-21', 'out').length, 0);
+  const ski = one(W2, 'ada', '2026-12-22', 'appt');
+  assert.equal(ski.title, 'Ski School');
+  assert.equal(ski.time, '09:30', '8:30 Pacific shown as 9:30 Denver time');
+  assert.equal(ski.emoji, '⛷️');
+  assert.equal(W2.filter(r => r.kid === 'ada' && r.kind === 'vt').length, 5);
+  assert.equal(W2.filter(r => r.kid === 'ada' && r.kind === 'writing').length, 2);
+});
+
+test('ids are stable between builds', () => {
+  assert.deepEqual(week('2026-12-14').map(r => r.id), W1.map(r => r.id));
+  assert.equal(new Set(W1.map(r => r.id)).size, W1.length, 'ids unique');
+});
+
+test('merge keeps edits, removals and custom rows, and carries ticks', () => {
+  const pick = W1.find(r => r.kid === 'ada' && r.kind === 'writing');
+  const wake = W1.find(r => r.kid === 'ada' && r.kind === 'wake');
+  const bed = W1.find(r => r.kid === 'ada' && r.kind === 'bed');
+  const saved = [
+    { ...pick, time: '18:00', source: 'edited' },
+    { ...wake, source: 'hidden' },
+    { ...bed, done: '1' },
+    { id: 'ada-2026-12-15-cxyz', kid: 'ada', date: '2026-12-15', title: 'Pack for trip', kind: 'custom', source: 'custom' },
+  ];
+  const out = mergeAuto(saved, W1);
+  assert.ok(!out.some(r => r.id === pick.id), 'edited row not replaced');
+  assert.ok(!out.some(r => r.id === wake.id), 'removed row stays removed');
+  assert.equal(out.find(r => r.id === bed.id).done, '1');
+});
+
+test('fun emoji from words', () => {
+  assert.equal(emojiFor({ title: 'Pack for trip', kind: 'custom' }), '🎒');
+  assert.equal(emojiFor({ title: 'Grandma call', kind: 'custom' }), '👵');
+  assert.equal(emojiFor({ title: 'Carpool', kind: 'after' }), '🚗');
+  assert.ok(emojiFor({ title: 'zzqx', kind: 'custom' }).length > 0);
+});

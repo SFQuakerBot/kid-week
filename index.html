@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kid week</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="A kid's week on one page: routines, after-school plans, home time, weather and goals, ready to print for the fridge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#FFF9F0;--ink:#1F1A2E;--soft:#6B6380;--line:#E8DFD2;--card:#fff;--accent:#6C3FD1;
+  --mon:#D9434E;--tue:#E0861A;--wed:#3A9A47;--thu:#2D7BC9;--fri:#8650B8;--sat:#D6488E;--sun:#14918A}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Nunito,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.top{background:var(--accent);color:#fff;padding:14px 16px 12px}
+.top .in{max-width:1500px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+h1{font:700 clamp(28px,4vw,42px)/1.05 Fredoka,Nunito,sans-serif;margin:0;letter-spacing:.2px}
+.range{font:600 18px Fredoka,sans-serif;opacity:.92}
+.grow{flex:1}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{border:0;border-radius:999px;padding:9px 16px;background:rgba(255,255,255,.18);color:#fff;font-weight:800;min-height:44px}
+.pill[aria-pressed=true]{background:#fff;color:var(--accent)}
+.bar{max-width:1500px;margin:0 auto;padding:12px 16px 4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{border:2px solid var(--line);background:#fff;border-radius:12px;padding:8px 14px;font-weight:800;min-height:44px}
+.btn.main{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn[disabled]{opacity:.45;cursor:default}
+.status{color:var(--soft);font-size:14px;font-weight:700}
+.status.err{color:#B42318}
+.banner{max-width:1500px;margin:6px auto 0;padding:0 16px}
+.banner p{margin:0;background:#FFF1B8;border-radius:12px;padding:10px 14px;font-weight:700;font-size:15px}
+#sheet{max-width:1500px;margin:0 auto;padding:10px 16px 24px}
+.ptitle{display:none}
+#week{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+@media(min-width:1280px){#week{grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}}
+.day{background:var(--card);border-radius:16px;box-shadow:0 1px 0 var(--line),0 2px 10px rgba(60,40,20,.06);overflow:hidden;display:flex;flex-direction:column}
+.day.today{box-shadow:0 0 0 3px var(--accent),0 2px 10px rgba(60,40,20,.1)}
+.dh{color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.dh .dn{font:700 22px/1 Fredoka,sans-serif}
+.dh .dd{font:600 15px Fredoka,sans-serif;opacity:.9}
+.dh .wx{margin-left:auto;font-weight:800;font-size:15px;white-space:nowrap}
+.dh .wx b{font-size:20px;vertical-align:-2px;margin-right:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px 0}
+.chip{border-radius:999px;padding:3px 10px;font-weight:800;font-size:14px;border:0}
+.strip{margin:8px 10px 0;border:2px dashed var(--line);border-radius:12px;padding:6px 8px;display:grid;grid-template-columns:1fr;gap:1px}
+@media(max-width:1279px){.strip{grid-template-columns:1fr 1fr;column-gap:8px}}
+.strip button{all:unset;cursor:pointer;display:flex;gap:6px;align-items:baseline;padding:2px 0;font-size:14.5px;border-radius:6px}
+.strip button:focus-visible{outline:3px solid var(--accent)}
+.strip .k{color:var(--soft);font-weight:700}
+.strip .v{font-weight:800;white-space:nowrap}
+.strip .why{grid-column:1/-1;font-size:13px;color:var(--soft);font-weight:700}
+ul.items{list-style:none;margin:6px 0 0;padding:0 6px 4px;flex:1}
+.it{display:flex;align-items:flex-start;gap:6px;padding:3px 4px;border-radius:10px;margin:3px 0}
+.it .tick{flex:none;width:26px;height:26px;border:2px solid currentColor;border-radius:7px;background:#fff;display:grid;place-items:center;font-weight:900;font-size:16px;padding:0;color:inherit;opacity:.75}
+.it .tick[aria-pressed=true]{opacity:1}
+.it .tick[aria-pressed=true]::after{content:"✓"}
+.it .body{all:unset;cursor:pointer;flex:1;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;padding:2px 0}
+.it .body:focus-visible{outline:3px solid var(--accent);border-radius:6px}
+.it .em{font-size:19px}
+.em,.ej{display:inline-block;width:1.3em;height:1.2em;line-height:1.2em;text-align:center;overflow:visible;flex:none}
+.it .tm{font-weight:800;font-size:14px;white-space:nowrap}
+.it .te{font-weight:700;font-size:13px;white-space:nowrap;opacity:.85}
+.it .tt{font-weight:800;overflow-wrap:anywhere}
+.it .nt{flex-basis:100%;font-size:13px;opacity:.85;padding-left:25px}
+.it.done .tt{text-decoration:line-through;opacity:.7}
+.addrow{display:flex;justify-content:space-between;gap:6px;padding:0 10px 10px}
+.add{border:2px dashed var(--line);background:none;border-radius:10px;padding:6px 10px;font-weight:800;color:var(--soft);min-height:40px}
+.hid{border:0;background:none;color:var(--soft);font-size:13px;font-weight:700;text-decoration:underline}
+.track{margin-top:14px;background:#fff;border-radius:16px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;box-shadow:0 1px 0 var(--line)}
+.track h2{font:700 20px Fredoka,sans-serif;margin:0}
+.goal{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:800}
+.box{display:inline-grid;place-items:center;min-width:26px;height:26px;border:2px solid var(--ink);border-radius:7px;font-size:12px;padding:0 4px}
+.box.on{background:var(--ink);color:#fff}
+.foot{color:var(--soft);font-size:13px;margin-top:10px}
+dialog{border:0;border-radius:18px;padding:0;width:min(520px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(30,20,50,.45)}
+.dlg{padding:18px}
+.dlg h2{font:700 24px Fredoka,sans-serif;margin:0 0 12px}
+.dlg label{display:block;font-weight:800;font-size:14px;margin:10px 0 4px}
+.dlg input[type=text],.dlg input[type=time]{width:100%;border:2px solid var(--line);border-radius:10px;padding:10px;font-size:16px;min-height:44px}
+.emo{display:flex;gap:8px;align-items:center}
+.emo .cur{font-size:30px;width:52px;height:52px;border:2px solid var(--line);border-radius:12px;background:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:4px;max-height:150px;overflow:auto;margin-top:6px;border:2px solid var(--line);border-radius:10px;padding:6px}
+.grid button{font-size:22px;border:0;background:none;border-radius:8px;min-height:40px}
+.grid button:hover{background:var(--bg)}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw button{width:40px;height:40px;border-radius:10px;border:2px solid transparent}
+.sw button[aria-pressed=true]{border-color:var(--ink)}
+.days{display:flex;flex-wrap:wrap;gap:6px}
+.days button{border:2px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-weight:800;min-height:40px}
+.days button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.acts .sp{flex:1}
+.btn.warn{border-color:#F3C1C1;color:#9B1C1C}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 16px;font-weight:800;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+
+/* Print: html.pp is set just before printing (and for the print check). */
+@page{size:letter landscape;margin:.3in}
+html.pp body{background:#fff;font-size:calc(11px * var(--fs,1))}
+html.pp .top,html.pp .bar,html.pp .banner,html.pp .addrow,html.pp .toast,html.pp dialog{display:none!important}
+html.pp #sheet{max-width:none;width:10.4in;padding:0;margin:0}
+html.pp .ptitle{display:flex;align-items:baseline;gap:12px;margin:0 0 .5em}
+html.pp .ptitle h1{font-size:2.4em;color:var(--accent)}
+html.pp .ptitle .range{font-size:1.4em;color:var(--soft)}
+html.pp .ptitle .mot{margin-left:auto;font-weight:800;color:var(--soft)}
+html.pp #week{grid-template-columns:repeat(7,minmax(0,1fr));gap:.45em}
+html.pp .day{box-shadow:none;border:1.5px solid #CFC6B8;border-radius:10px;break-inside:avoid}
+html.pp .day.today{box-shadow:none}
+html.pp .dh{padding:.35em .55em;flex-wrap:wrap;gap:.1em .4em}
+html.pp .dh .dn{font-size:1.55em}
+html.pp .dh .dd{font-size:1.1em}
+html.pp .dh .wx{font-size:1em;margin-left:auto}
+html.pp .dh .wx b{font-size:1.3em}
+html.pp .chips{padding:.4em .45em 0;gap:.3em}
+html.pp .chip{font-size:1em;padding:.1em .55em}
+html.pp .strip{margin:.4em .45em 0;padding:.3em .4em;grid-template-columns:1fr;border-width:1.5px;gap:0}
+html.pp .strip button{font-size:1em;padding:0}
+html.pp .strip .why{font-size:.9em}
+html.pp ul.items{padding:0 .3em .3em;margin-top:.3em}
+html.pp .it{padding:.15em .2em;margin:.18em 0;border-radius:6px;gap:.3em}
+html.pp .it .tick{width:1.35em;height:1.35em;border-width:1.5px;border-radius:.3em;font-size:1em}
+html.pp .it .em{font-size:1.25em}
+html.pp .it .tm{font-size:.95em}
+html.pp .it .te{font-size:.85em}
+html.pp .it .nt{font-size:.85em;padding-left:1.6em}
+html.pp .track{break-inside:avoid;margin-top:.6em;padding:.45em .8em;border:1.5px solid #CFC6B8;box-shadow:none;gap:.4em 2em}
+html.pp .track h2{font-size:1.4em}
+html.pp .box{min-width:1.7em;height:1.7em;font-size:.85em}
+html.pp .foot{font-size:.85em;margin-top:.3em}
+html.pp *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <h1 id="title">This week</h1>
+  <span class="range" id="range"></span>
+  <span class="grow"></span>
+  <nav class="pills" id="kids" aria-label="Whose week"></nav>
+</div></header>
+<div class="bar">
+  <button class="btn" id="prev" aria-label="Previous week">‹</button>
+  <button class="btn" id="thisw">This week</button>
+  <button class="btn" id="nextw">Next week</button>
+  <button class="btn" id="next" aria-label="Following week">›</button>
+  <span class="grow"></span>
+  <span class="status" id="status" role="status">Loading…</span>
+  <button class="btn" id="refresh" title="Check the calendars again and rebuild the default week (your changes stay)">🔄 Refresh</button>
+  <button class="btn main" id="print">🖨️ Print</button>
+</div>
+<div class="banner" id="banner" hidden><p id="bannerText"></p></div>
+<main id="sheet">
+  <div class="ptitle"><h1 id="ptitle"></h1><span class="range" id="prange"></span><span class="mot" id="pmot"></span></div>
+  <div id="week" aria-live="polite"></div>
+  <section class="track" id="track" aria-label="Weekly goals"></section>
+  <p class="foot" id="foot"></p>
+</main>
+<dialog id="ed"><form class="dlg" method="dialog" id="edForm">
+  <h2 id="edTitle">Add something</h2>
+  <label for="edWhat">What</label>
+  <input type="text" id="edWhat" autocomplete="off" maxlength="80" required>
+  <label for="edTime">Time (leave empty for "any time")</label>
+  <input type="time" id="edTime">
+  <label>Emoji</label>
+  <div class="emo"><button type="button" class="cur" id="edEmoji" aria-label="Pick an emoji">⭐</button>
+    <button type="button" class="btn" id="edAuto">✨ Pick for me</button></div>
+  <div class="grid" id="edGrid" hidden></div>
+  <label>Colour</label>
+  <div class="sw" id="edColors"></div>
+  <div id="edDaysWrap"><label>Add it to</label><div class="days" id="edDays"></div></div>
+  <label for="edNote">Note (optional)</label>
+  <input type="text" id="edNote" autocomplete="off" maxlength="120">
+  <div class="acts">
+    <button type="button" class="btn warn" id="edDel">Remove</button>
+    <button type="button" class="btn" id="edReset" hidden>Back to default</button>
+    <span class="sp"></span>
+    <button type="button" class="btn" id="edCancel">Cancel</button>
+    <button type="submit" class="btn main" id="edSave">Save</button>
+  </div>
+</form></dialog>
+<div class="toast" id="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
