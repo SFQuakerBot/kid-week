@@ -170,3 +170,11 @@ test('a removed appointment is left out: no item, no later home time, no vision-
   assert.equal(one(W, 'ada', '2026-12-17', 'home').time, '17:00');
   assert.equal(W.filter(r => r.kid === 'ada' && r.kind === 'vt').length, 5, 'still five vision-therapy days, one filled in instead');
 });
+
+test('a day can have two special days (PE and Library)', () => {
+  const two = readSettings([...SETTINGS, { kid: 'bo', key: 'badges', value: 'Mon=PE day; Tue=Dance day; Thu=PE day; Thu=Library day' }]);
+  const W = buildWeek({ settings: two, events: EVENTS, schoolDates: SCHOOL, monday: '2026-12-14' }).map(dress);
+  assert.deepEqual(get(W, 'bo', '2026-12-17', 'badge').map(r => r.title + ' ' + r.emoji), ['PE day ⚽', 'Library day 📚']);
+  assert.deepEqual(get(W, 'bo', '2026-12-15', 'badge').map(r => r.title + ' ' + r.emoji), ['Dance day 💃']);
+  assert.equal(get(W, 'bo', '2026-12-14', 'badge').length, 1);
+});

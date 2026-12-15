@@ -57,6 +57,19 @@ export function dayMap(s) {
 }
 const list = s => String(s || '').split(';').map(x => x.trim()).filter(Boolean);
 
+// "Mon=PE day; Thu=PE day; Thu=Library day" -> [['Mon','PE day'], ['Thu','PE day'], ['Thu','Library day']]
+// (like dayMap, but a day can have more than one)
+export function dayList(s) {
+  const out = [];
+  for (const part of String(s || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    const v = part.slice(i + 1).trim();
+    for (const d of part.slice(0, i).split(',')) if (d.trim() && v) out.push([d.trim().slice(0, 3), v]);
+  }
+  return out;
+}
+
 // Settings rows [{kid, key, value}] -> {global, kids: [{id, ...keys}]}
 export function readSettings(rows) {
   const global = {}, kids = new Map();
@@ -181,7 +194,7 @@ export function buildWeek({ settings, events, schoolDates, monday, hidden }) {
       time: extra.time || '', end: extra.end || '', title: extra.title, note: extra.note || '',
       emoji: '', color: '', source: 'auto', done: '',
     });
-    const defaults = dayMap(k.after_school), badges = dayMap(k.badges);
+    const defaults = dayMap(k.after_school), badges = dayList(k.badges);
     const bedtime = toMin(k.bedtime) ?? 21 * 60;
     const mine = d => ev.filter(e => e.date === d && (e.cal === k.id || e.cal === 'family') && !e.allDay && shown(k, e));
     const busy = {}, home = {};
@@ -227,7 +240,7 @@ export function buildWeek({ settings, events, schoolDates, monday, hidden }) {
         home[d] = homeAt;
         busy[d] = homeAt ?? 17 * 60;
 
-        for (const [day, t] of Object.entries(badges)) if (day === wd) add(d, 'badge', { idSuffix: 'badge-' + slug(t), title: t });
+        for (const [day, t] of badges) if (day === wd) add(d, 'badge', { idSuffix: 'badge-' + slug(t), title: t });
         add(d, 'out', { time: toHHMM(it.dismissal), title: it.early ? 'Out early' : 'Out of school', note: it.early ? it.early : '' });
         add(d, 'after', { title: after, note });
         add(d, 'pickup', { time: toHHMM(pickup), title: 'Picked up' });

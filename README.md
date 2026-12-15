@@ -67,7 +67,7 @@ One row per value: `kid | key | value | note`. A kid of `*` means everyone. Blan
 | `match` | kid | `Ada\|Addie\|3rd grade\|A -` | Words in a parent-calendar title that mean this kid (whole words, any case; default: her name). A short form ending in `-`, like `A -`, counts only at the start of a title (`A- dentist`) |
 | `dismissal`, `dismissal_wed` | kid | `15:00`, `14:00` | School-out times |
 | `after_school` | kid | `Mon=ED; Fri=Carpool` | Dismissal-form default per weekday (`With <sibling>` works too) |
-| `badges` | kid | `Mon=Share day; Thu=PE day` | Chips on school days |
+| `badges` | kid | `Mon=Share day; Thu=PE day; Thu=Library day` | Special days shown in the day header on school days (a day can have two) |
 | `wake`, `morning` | kid | `07:00`, `Clean ears` | Wake time; morning tasks, separated by `;` |
 | `bedtime`, `evening` | kid | `19:30`, `Take medicine` | Bedtime; evening tasks |
 | `writing_min_week`, `writing_sessions` | kid | `20`, `2` | Weekly writing goal, split into sessions |
