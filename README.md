@@ -22,6 +22,7 @@ A weekly schedule page for kids. It shows each day's routines and after-school p
   - Tap any item to change its time, words, emoji or colour, or to remove it.
   - "+ Add" puts a special item on one or more days, and picks an emoji from its words.
   - Tick boxes mark items done.
+  - **Undo** takes back the last change made on this device, up to 10 (kept across reloads). Refresh itself is not undone.
   - **Drag** a goal or task (writing, vision therapy, routines, added items, goals) to another day or time; it snaps to :00, :15, :30 or :45, skips school hours, and slots in among that day's items. Drag the little bar under it to change when it ends. Calendar appointments and the school box can't be dragged. On a touch screen, hold for a moment, then drag.
   - **+ Goal** (under the week) adds a goal for this week: what, how many times, how long. It goes on the least busy days right away with a 🦫, then the page looks the words up (its own word list, then `emoji-index.json`) and swaps in a matching icon. Tap the goal's name to change or delete it.
 - **Refresh** reads the calendars again and rebuilds the default rows. Edited, removed and added rows stay as they are.

@@ -145,23 +145,58 @@ function applySettings() {
 // ---------- data out ----------
 const range = () => ({ from: S.monday, to: addDays(S.monday, 6) });
 
-async function save(upserts, deletes = []) {
+// Undo: the last 10 changes made on this device (kept across reloads). Each
+// entry holds the rows as they were before the change, and the ids it created.
+const UNDO_MAX = 10;
+let UNDO = (() => { try { return JSON.parse(store.get('kw:undo') || '[]'); } catch { return []; } })();
+function undoEntry(upserts, deletes) {
+  const by = new Map(S.items.map(r => [r.id, r])), restore = [], remove = [];
+  for (const u of upserts) { const b = by.get(u.id); if (b) restore.push(b); else remove.push(u.id); }
+  for (const id of deletes) { const b = by.get(id); if (b) restore.push(b); }
+  return { restore, remove, at: new Date().toISOString() };
+}
+function pushUndo(e) {
+  if (!e || (!e.restore.length && !e.remove.length)) return;
+  UNDO = [...UNDO, e].slice(-UNDO_MAX);
+  store.set('kw:undo', JSON.stringify(UNDO));
+  drawUndo();
+}
+function drawUndo() {
+  const b = $('undo');
+  b.hidden = !(S.key && S.backend);
+  b.disabled = S.busy || !UNDO.length;
+  b.textContent = UNDO.length ? `↩️ Undo (${UNDO.length})` : '↩️ Undo';
+}
+async function undo() {
+  const e = UNDO.at(-1);
+  if (!e || S.busy) return;
+  UNDO = UNDO.slice(0, -1);
+  store.set('kw:undo', JSON.stringify(UNDO));
+  await save(e.restore, e.remove, false);
+  toast('Undone');
+}
+
+// undo: an entry to keep, false for none (undoing, icon swaps); default works it out now.
+async function save(upserts, deletes = [], undo) {
+  const entry = undo === false ? null : undo || undoEntry(upserts, deletes);
   busy(true, 'Saving…');
   try {
     const res = await api('save', { upserts, deletes, ...range() });
     S.items = res.items; render(); status('Saved ✓');
+    pushUndo(entry);
   } catch (e) { status('Not saved: ' + e.message, true); toast('Not saved'); await load(); }
   finally { busy(false); }
 }
 
 // Show a change at once, then save it.
-async function commit(upserts, deletes = []) {
+async function commit(upserts, deletes = [], undo) {
+  const entry = undo === false ? false : undoEntry(upserts, deletes);
   const byId = new Map(S.items.map(r => [r.id, r]));
   upserts.forEach(u => byId.set(u.id, u));
   deletes.forEach(id => byId.delete(id));
   S.items = [...byId.values()];
   render();
-  await save(upserts, deletes);
+  await save(upserts, deletes, entry);
 }
 
 async function refresh(first) {
@@ -201,6 +236,7 @@ function busy(on, msg) {
   S.busy = on;
   if (msg) status(msg);
   $('refresh').disabled = on || !S.backend;
+  drawUndo();
 }
 
 // ---------- render ----------
@@ -221,6 +257,7 @@ function render() {
 
   const canEdit = !!(S.key && S.backend);
   $('refresh').hidden = !S.key; $('refresh').disabled = S.busy || !S.backend;
+  drawUndo();
   const bn = S.key && !S.backend ? 'Editing and Refresh turn on once the Google script is set up (see the setup steps).' : '';
   $('banner').hidden = !bn; $('bannerText').textContent = bn;
 
@@ -433,7 +470,7 @@ async function iconJob(g) {
   const emoji = findIcon(g.title, await loadIndex());
   const cur = S.items.find(r => r.id === g.id);
   if (!emoji || !cur || cur.emoji !== GOAL_EMOJI || cur.title !== g.title) return;
-  await commit([{ ...cur, emoji }, ...goalItems(g.id).filter(r => r.emoji === GOAL_EMOJI).map(r => ({ ...r, emoji }))]);
+  await commit([{ ...cur, emoji }, ...goalItems(g.id).filter(r => r.emoji === GOAL_EMOJI).map(r => ({ ...r, emoji }))], [], false);
   toast(`${emoji} is the icon for "${g.title}"`);
 }
 
@@ -701,13 +738,14 @@ window.__kw = { prepPrint, endPrint, state: S };
 function setUrl() {
   const u = new URL(location.href);
   u.searchParams.set('week', S.monday); u.searchParams.set('kid', S.kid || '');
-  history.replaceState(null, '', u.pathname + u.search);
+  // The edit key stays in the address bar, so copying it gives an edit link.
+  history.replaceState(null, '', u.pathname + u.search + (S.key ? '#k=' + S.key : ''));
 }
 function goWeek(monday) { S.monday = monday; setUrl(); load(); }
 
 function start() {
   const hk = /[#&]k=([\w-]+)/.exec(location.hash);
-  if (hk) { S.key = hk[1]; store.set('kw:key', S.key); history.replaceState(null, '', location.pathname + location.search); }
+  if (hk) { S.key = hk[1]; store.set('kw:key', S.key); }
   else S.key = store.get('kw:key');
   const u = new URL(location.href), t = today(), wd = weekday(t);
   const week = u.searchParams.get('week');
@@ -718,12 +756,14 @@ function start() {
   $('thisw').onclick = () => goWeek(mondayOf(today()));
   $('nextw').onclick = () => goWeek(addDays(mondayOf(today()), 7));
   $('refresh').onclick = () => refresh(false);
+  $('undo').onclick = undo;
   $('print').onclick = () => { prepPrint(); window.print(); };
   addEventListener('beforeprint', () => { if (!document.documentElement.classList.contains('pp')) prepPrint(); });
   addEventListener('afterprint', endPrint);
   wireEditor();
   wireGoals();
   wireDrag();
+  setUrl();
   load();
 }
 start();

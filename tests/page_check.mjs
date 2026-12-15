@@ -193,6 +193,14 @@ try {
   check(/^\d\d:(00|15|30|45)$/.test(moved[4]) && moved[4] > moved[3], `end stretched to a quarter hour (${moved[3]} to ${moved[4]})`);
   check(!(await p.locator('#ed').evaluate(d => d.open)), 'a drag does not open the editor');
 
+  // 3b'. Undo: back step by step (the stretch, then the slide).
+  check(/#k=testkey123$/.test(p.url()), `the address bar keeps the edit key, so a copied link can edit (${p.url().split('/').pop()})`);
+  const endNow = itemRow('ada-2026-12-14-writing')[4], timeNow = itemRow('ada-2026-12-14-writing')[3];
+  await p.locator('#undo').click(); await settle(); await p.waitForTimeout(300);
+  check(itemRow('ada-2026-12-14-writing')[4] !== endNow && itemRow('ada-2026-12-14-writing')[3] === timeNow, `Undo takes back the stretched end (${endNow} to ${itemRow('ada-2026-12-14-writing')[4]})`);
+  await p.locator('#undo').click(); await settle(); await p.waitForTimeout(300);
+  check(itemRow('ada-2026-12-14-writing')[3] === wedAt, `Undo again takes back the slide (${itemRow('ada-2026-12-14-writing')[3]})`);
+
   // 3c. A new goal: on the week at once with a capybara, then its own icon.
   await p.locator('.addgoal').click();
   await p.fill('#gdWhat', 'Practice piano');
@@ -222,6 +230,9 @@ try {
   await p.waitForFunction(() => !/cartwheel/.test(document.querySelector('.track').textContent), null, { timeout: 10000 });
   await settle();
   check(!tabs.Items.some(r => /cartwheel/i.test(r[6] || '')) && !/cartwheel/i.test(await p.locator('#week').innerText()), 'the × removes a goal and its times');
+  await p.locator('#undo').click(); await settle();
+  await p.waitForFunction(() => /cartwheel/.test(document.querySelector('.track').textContent), null, { timeout: 10000 }).catch(() => {});
+  check(tabs.Items.filter(r => /cartwheel/i.test(r[6] || '')).length === 3, 'Undo brings a removed goal back with its times');
 
   // 4. Tick something.
   await p.locator('.day[data-date="2026-12-14"] .it', { hasText: 'Clean ears' }).locator('.tick').click();

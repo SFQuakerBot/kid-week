@@ -144,7 +144,7 @@ dialog::backdrop{background:rgba(30,20,50,.45)}
 /* Print: html.pp is set just before printing (and for the print check). */
 @page{size:letter landscape;margin:.3in}
 html.pp body{background:#fff;font-size:calc(11px * var(--fs,1))}
-html.pp .top,html.pp .bar,html.pp .banner,html.pp .addrow,html.pp .toast,html.pp dialog,html.pp .addgoal,html.pp .gx{display:none!important}
+html.pp .top,html.pp .bar,html.pp .banner,html.pp .addrow,html.pp .toast,html.pp dialog,html.pp .addgoal,html.pp .gx,html.pp #undo{display:none!important}
 html.pp .goal.rec .boxes{display:inline-flex!important}
 html.pp .goal .prog{display:none!important}
 html.pp .gname{border:0;padding:0;min-height:0;background:none}
@@ -204,6 +204,7 @@ html.pp *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   <button class="btn" id="next" aria-label="Following week">›</button>
   <span class="grow"></span>
   <span class="status" id="status" role="status">Loading…</span>
+  <button class="btn" id="undo" hidden title="Undo the last change made on this device (up to 10)">↩️ Undo</button>
   <button class="btn" id="refresh" title="Check the calendars again and rebuild the default week (your changes stay)">🔄 Refresh</button>
   <button class="btn main" id="print">🖨️ Print</button>
 </div>
