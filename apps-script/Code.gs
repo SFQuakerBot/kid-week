@@ -190,6 +190,7 @@ function events_(from, to) {
             cal: c.cal, title: e.summary || '', uid: e.iCalUID || '',
             start: e.start.dateTime || e.start.date, end: e.end.dateTime || e.end.date,
             allDay: !e.start.dateTime, tz: e.start.timeZone || res.timeZone || tz,
+            endTz: e.end.timeZone || '',
           };
           if (c.cal === 'parent') {
             ev.kids = kidsOf(e);

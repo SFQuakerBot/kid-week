@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap, expandShared } from '../rules.js';
+import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap, expandShared, normEvents } from '../rules.js';
 import { dress, emojiFor } from '../look.js';
 import { SETTINGS, EVENTS, SCHOOL } from './fixtures.mjs';
 
@@ -149,4 +149,10 @@ test("a parent's calendar: tagged events join that kid's week, no duplicates", (
   assert.equal(get(W, 'bo', '2026-12-20', 'appt').length, 1);
   assert.equal(get(W, 'ada', '2026-12-19', 'appt').length, 1);
   assert.equal(get(W, 'bo', '2026-12-19', 'appt').length, 1);
+});
+
+test('a flight shows departure and arrival each in its own local time', () => {
+  const [f] = normEvents([{ cal: 'ada', title: 'Flight DEN - SFO', start: '2026-12-26T12:25:00-08:00', end: '2026-12-26T15:19:00-08:00', tz: 'America/Denver', endTz: 'America/Los_Angeles', allDay: false }], 'America/Los_Angeles');
+  assert.equal(f.time, '13:25');
+  assert.equal(f.end, '15:19');
 });

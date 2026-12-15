@@ -86,7 +86,7 @@ export function schoolDay(date, schoolDates) {
 }
 
 // Calendar events from the backend -> local date/time in each event's zone.
-// ev: {cal, title, start, end, allDay, tz}
+// ev: {cal, title, start, end, allDay, tz, endTz?}
 export function normEvents(events, defaultTz) {
   const out = [];
   for (const e of events || []) {
@@ -97,7 +97,8 @@ export function normEvents(events, defaultTz) {
         out.push({ ...e, allDay: true, date: d });
       continue;
     }
-    const s = localParts(e.start, tz), f = localParts(e.end || e.start, tz);
+    // A flight starts in one zone and ends in another: each end in its own.
+    const s = localParts(e.start, tz), f = localParts(e.end || e.start, e.endTz || tz);
     out.push({
       ...e, allDay: false, date: s.date, time: s.time,
       end: f.date === s.date ? f.time : '23:59',
