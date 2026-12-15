@@ -190,7 +190,7 @@ export function buildWeek({ settings, events, schoolDates, monday, hidden }) {
   for (const k of kids) {
     const kidRows = [];
     const add = (date, kind, extra) => kidRows.push({
-      id: `${k.id}-${date}-${extra.idSuffix || kind}`, kid: k.id, date, kind,
+      id: extra.id || `${k.id}-${date}-${extra.idSuffix || kind}`, kid: k.id, date, kind,
       time: extra.time || '', end: extra.end || '', title: extra.title, note: extra.note || '',
       emoji: '', color: '', source: 'auto', done: '',
     });
@@ -274,15 +274,15 @@ export function buildWeek({ settings, events, schoolDates, monday, hidden }) {
     const taskStart = toMin(k.weekend_task_time) ?? 9 * 60;
 
     // Vision therapy: appointments count; fill the rest on the least busy days.
-    const vtDays = num(k.vt_days_week, 0), vtAt = {};
+    const vtDays = num(k.vt_days_week, 0), vtMin = num(k.vt_minutes, 30), vtAt = {};
     if (vtDays > 0) {
       const appt = new Set(kidRows.filter(r => r.kind === 'vt').map(r => r.date));
       const need = Math.max(0, vtDays - appt.size);
       const pick = dates.filter(d => !appt.has(d)).sort((a, b) => busy[a] - busy[b] || (a < b ? -1 : 1)).slice(0, need);
       for (const d of dates) if (pick.includes(d)) {
-        const t = info[k.id][d].school ? home[d] : slot(d, taskStart, 15);
+        const t = info[k.id][d].school ? home[d] : slot(d, taskStart, vtMin);
         vtAt[d] = t;
-        add(d, 'vt', { idSuffix: 'vt', time: toHHMM(t), title: 'Vision therapy' });
+        add(d, 'vt', { idSuffix: 'vt', time: toHHMM(t), end: toHHMM(t + vtMin), title: 'Vision therapy' });
       }
     }
 
@@ -297,10 +297,34 @@ export function buildWeek({ settings, events, schoolDates, monday, hidden }) {
       const each = Math.round(wMin / wN);
       for (const d of dates) if (order.slice(0, wN).includes(d)) {
         let t;
-        if (vtAt[d] != null) t = vtAt[d] + 15;
+        if (vtAt[d] != null) t = vtAt[d] + vtMin;
         else t = info[k.id][d].school ? home[d] : slot(d, taskStart, each);
-        add(d, 'writing', { idSuffix: 'writing', time: toHHMM(t), title: `Writing · ${each} min` });
+        add(d, 'writing', { idSuffix: 'writing', time: toHHMM(t), end: toHHMM(t + each), title: `Writing · ${each} min` });
       }
+    }
+
+    // Weekly goals from Settings, one row each: key "goal:Practice Soccer",
+    // value "2 x 10 min; Sat, Sun" (or "weekend", "weekdays"; no days = least
+    // busy days). Like a goal added on the page: a 'goaldef' row on Monday and
+    // one 'goal' row per time, ids "<goaldef id>-1", "-2", …
+    for (const key of Object.keys(k).filter(x => x.startsWith('goal:'))) {
+      const name = key.slice(5).trim(), spec = String(k[key] || '');
+      const m = /(\d+)\s*[x×*]\s*(\d+)/i.exec(spec);
+      if (!name || !m) continue;
+      const count = +m[1], min = +m[2];
+      const want = (spec.match(/\b(mon|tue|wed|thu|fri|sat|sun)/gi) || []).map(x => x[0].toUpperCase() + x.slice(1, 3).toLowerCase());
+      if (/weekend/i.test(spec)) want.push('Sat', 'Sun');
+      if (/weekday/i.test(spec)) want.push('Mon', 'Tue', 'Wed', 'Thu', 'Fri');
+      let days = dates.filter(d => want.includes(weekday(d)));
+      if (!days.length) days = [...dates];
+      const order = [...days].sort((a, b) => busy[a] - busy[b] || (a < b ? -1 : 1));
+      const pick = Array.from({ length: count }, (_, i) => order[i % order.length]).sort();
+      const defId = `${k.id}-${monday}-goal-${slug(name)}`;
+      add(monday, 'goaldef', { id: defId, title: name, note: `${count} × ${min} min` });
+      pick.forEach((d, i) => {
+        const t = slot(d, info[k.id][d].school && home[d] != null ? home[d] : taskStart, min);
+        add(d, 'goal', { id: `${defId}-${i + 1}`, time: toHHMM(t), end: toHHMM(t + min), title: name });
+      });
     }
 
     rows.push(...kidRows);

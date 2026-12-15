@@ -72,6 +72,8 @@ One row per value: `kid | key | value | note`. A kid of `*` means everyone. Blan
 | `bedtime`, `evening` | kid | `19:30`, `Take medicine` | Bedtime; evening tasks |
 | `writing_min_week`, `writing_sessions` | kid | `20`, `2` | Weekly writing goal, split into sessions |
 | `vt_days_week`, `vt_match`, `vt_exclude` | kid | `5`, `eye\|vision`, `exam` | Vision therapy days a week; which calendar events count |
+| `vt_minutes` | kid | `30` | How long a vision therapy session lasts when it isn't an appointment (default 30) |
+| `goal:<name>` | kid | `goal:Practice Soccer` = `2 x 10 min; Sat, Sun` | A goal every week: how many times, how long, and which days (`weekend`, `weekdays`, or days; none = least busy days). One row per goal |
 | `weekend_task_time` | kid | `09:00` | Default time for tasks on days without school |
 | `school_start` | `*` | `08:00` | Start of the school day; drags skip from here to home time (default 08:00) |
 

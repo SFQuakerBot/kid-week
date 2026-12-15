@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap, expandShared, normEvents } from '../rules.js';
+import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap, expandShared, normEvents, toMin, weekday } from '../rules.js';
 import { dress, emojiFor } from '../look.js';
 import { SETTINGS, EVENTS, SCHOOL } from './fixtures.mjs';
 
@@ -54,7 +54,8 @@ test('writing: 2 × 10 min on the days she is home earliest', () => {
   const w = W1.filter(r => r.kid === 'ada' && r.kind === 'writing');
   assert.deepEqual(w.map(r => r.date).sort(), ['2026-12-14', '2026-12-18']);
   assert.ok(w.every(r => r.title === 'Writing · 10 min'));
-  assert.equal(one(W1, 'ada', '2026-12-14', 'writing').time, '16:45', 'after vision therapy');
+  assert.equal(one(W1, 'ada', '2026-12-14', 'writing').time, '17:00', 'after 30 minutes of vision therapy');
+  assert.equal(one(W1, 'ada', '2026-12-14', 'writing').end, '17:10');
 });
 
 test('early dismissal day uses the time from Settings and the form default', () => {
@@ -177,4 +178,34 @@ test('a day can have two special days (PE and Library)', () => {
   assert.deepEqual(get(W, 'bo', '2026-12-17', 'badge').map(r => r.title + ' ' + r.emoji), ['PE day ⚽', 'Library day 📚']);
   assert.deepEqual(get(W, 'bo', '2026-12-15', 'badge').map(r => r.title + ' ' + r.emoji), ['Dance day 💃']);
   assert.equal(get(W, 'bo', '2026-12-14', 'badge').length, 1);
+});
+
+test('vision therapy without an appointment lasts 30 minutes (vt_minutes changes it)', () => {
+  const vt = W1.filter(r => r.kid === 'ada' && r.kind === 'vt' && !r.id.includes('vtappt'));
+  assert.ok(vt.length && vt.every(r => toMin(r.end) - toMin(r.time) === 30), vt.map(r => r.time + '-' + r.end).join(' '));
+  const s20 = readSettings([...SETTINGS, { kid: 'ada', key: 'vt_minutes', value: '20' }]);
+  const W = buildWeek({ settings: s20, events: EVENTS, schoolDates: SCHOOL, monday: '2026-12-14' });
+  assert.equal(one(W, 'ada', '2026-12-14', 'vt').end, '16:50');
+});
+
+test('a weekly goal from Settings: 2 × 10 min on the weekend, every week', () => {
+  const sg = readSettings([...SETTINGS, { kid: 'ada', key: 'goal:Practice Soccer', value: '2 x 10 min; Sat, Sun' }]);
+  for (const monday of ['2026-12-14', '2026-12-21']) {
+    const W = buildWeek({ settings: sg, events: EVENTS, schoolDates: SCHOOL, monday }).map(dress);
+    const def = W.filter(r => r.kid === 'ada' && r.kind === 'goaldef');
+    assert.equal(def.length, 1);
+    assert.equal(def[0].id, `ada-${monday}-goal-practice-soccer`);
+    assert.equal(def[0].note, '2 × 10 min');
+    assert.equal(def[0].emoji, '⚽');
+    const times = W.filter(r => r.kid === 'ada' && r.kind === 'goal');
+    assert.deepEqual(times.map(r => weekday(r.date)), ['Sat', 'Sun']);
+    assert.deepEqual(times.map(r => r.id), [def[0].id + '-1', def[0].id + '-2']);
+    for (const r of times) {
+      assert.equal(toMin(r.end) - toMin(r.time), 10);
+      const clash = W.filter(x => x.kid === 'ada' && x.date === r.date && x.id !== r.id && x.time && x.end && toMin(x.time) < toMin(r.end) && toMin(x.end) > toMin(r.time));
+      assert.deepEqual(clash.map(x => x.title), [], `nothing else at ${r.date} ${r.time}`);
+    }
+  }
+  const sat = buildWeek({ settings: sg, events: EVENTS, schoolDates: SCHOOL, monday: '2026-12-14' }).find(r => r.kind === 'goal' && r.date === '2026-12-19');
+  assert.equal(sat.time, '09:30', 'after the 9:00 vision therapy');
 });

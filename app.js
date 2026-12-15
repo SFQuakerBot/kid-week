@@ -133,7 +133,7 @@ async function load() {
   render();
   loadWeather().then(render);
   if (S.key && S.backend && !S.items.some(r => r.source === 'auto' || r.source === 'edited')) refresh(true);
-  else if (S.key && S.backend) S.items.filter(r => r.kind === 'goaldef' && r.emoji === GOAL_EMOJI).forEach(iconJob);
+  else if (S.key && S.backend) S.items.filter(r => r.kind === 'goaldef' && r.source !== 'auto' && r.emoji === GOAL_EMOJI).forEach(iconJob);
 }
 
 function applySettings() {
@@ -175,7 +175,12 @@ async function refresh(first) {
       loadSchool(),
     ]);
     const hidden = saved.items.filter(r => r.source === 'hidden').map(r => r.id);
-    const autos = buildWeek({ settings: S.settings, events: ev.events, schoolDates: school, monday: S.monday, hidden }).map(dress);
+    let autos = buildWeek({ settings: S.settings, events: ev.events, schoolDates: school, monday: S.monday, hidden }).map(dress);
+    // Weekly goals from Settings get their icon here (the word list, then the emoji index).
+    if (autos.some(r => r.kind.startsWith('goal') && r.emoji === GOAL_EMOJI)) {
+      const index = await loadIndex();
+      autos = autos.map(r => r.kind.startsWith('goal') && r.emoji === GOAL_EMOJI ? { ...r, emoji: findIcon(r.title, index) || GOAL_EMOJI } : r);
+    }
     const rows = mergeAuto(saved.items, autos);
     const touchUps = saved.items.filter(r => r.source !== 'auto' && (!r.emoji || !r.color)).map(dress);
     const res = await api('replaceAuto', { kids: S.settings.kids.map(k => k.id), rows, upserts: touchUps, ...range() });
@@ -377,13 +382,15 @@ async function saveGoal() {
     iconJob(def);
     return;
   }
+  // A weekly goal from Settings becomes this week's own once changed here, so Refresh keeps the change.
+  const own = r => r.source === 'auto' ? 'edited' : r.source;
   const renamed = title !== g.title;
-  const def = { ...g, title, note, emoji: renamed ? GOAL_EMOJI : g.emoji };
+  const def = { ...g, title, note, emoji: renamed ? GOAL_EMOJI : g.emoji, source: own(g) };
   const items = goalItems(g.id).sort((a, b) => +a.id.split('-').pop() - +b.id.split('-').pop());
   const ups = [def], dels = [];
   items.forEach((r, i) => {
-    if (i >= n) { dels.push(r.id); return; }
-    ups.push({ ...r, title, emoji: renamed && r.emoji === g.emoji ? GOAL_EMOJI : r.emoji, end: r.time ? toHHMM(toMin(r.time) + min) : r.end });
+    if (i >= n) { if (r.source === 'auto' || r.source === 'edited') ups.push({ ...r, source: 'hidden' }); else dels.push(r.id); return; }
+    ups.push({ ...r, title, emoji: renamed && r.emoji === g.emoji ? GOAL_EMOJI : r.emoji, end: r.time ? toHHMM(toMin(r.time) + min) : r.end, source: own(r) });
   });
   if (n > items.length) ups.push(...placeGoal(def, n - items.length, min, Math.max(0, ...items.map(r => +r.id.split('-').pop())) + 1));
   await commit(ups, dels);
@@ -395,7 +402,13 @@ function wireGoals() {
   $('gdMin').replaceChildren(...[10, 15, 20, 30, 45, 60].map(n => h('option', { value: n, text: `${n} minutes` })));
   $('gdForm').addEventListener('submit', e => { e.preventDefault(); saveGoal(); });
   $('gdCancel').onclick = () => $('gd').close();
-  $('gdDel').onclick = () => { const g = GD.goal; $('gd').close(); commit([], [g.id, ...goalItems(g.id).map(r => r.id)]); };
+  $('gdDel').onclick = () => {
+    const g = GD.goal, all = [g, ...goalItems(g.id)];
+    $('gd').close();
+    // Rows Refresh would rebuild (from Settings) are hidden; the rest are deleted.
+    const keep = r => r.source === 'auto' || r.source === 'edited';
+    commit(all.filter(keep).map(r => ({ ...r, source: 'hidden' })), all.filter(r => !keep(r)).map(r => r.id));
+  };
 }
 
 // The icon job: after a goal is saved with its capybara, look its words up
@@ -403,13 +416,13 @@ function wireGoals() {
 // list) and swap the capybara for the best match, on the goal and every time
 // it is planned. Nothing found: the capybara stays.
 let INDEX = null;
+const loadIndex = () => (INDEX ||= fetch('emoji-index.json').then(r => r.json()).catch(() => []));
 const tried = new Set();
 async function iconJob(g) {
   const key = g.id + '|' + g.title;
   if (tried.has(key)) return;
   tried.add(key);
-  INDEX ||= fetch('emoji-index.json').then(r => r.json()).catch(() => []);
-  const emoji = findIcon(g.title, await INDEX);
+  const emoji = findIcon(g.title, await loadIndex());
   const cur = S.items.find(r => r.id === g.id);
   if (!emoji || !cur || cur.emoji !== GOAL_EMOJI || cur.title !== g.title) return;
   await commit([{ ...cur, emoji }, ...goalItems(g.id).filter(r => r.emoji === GOAL_EMOJI).map(r => ({ ...r, emoji }))]);
