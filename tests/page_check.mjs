@@ -157,6 +157,11 @@ try {
   check(pages === 1, `print is one page (got ${pages}, scale ${fsVar})`);
   const clipped = await p.evaluate(() => [...document.querySelectorAll('#week .day')].filter(d => d.scrollWidth > d.clientWidth + 1).map(d => d.dataset.date));
   check(!clipped.length, 'print: nothing wider than its day column' + (clipped.length ? ': ' + clipped.join(', ') : ''));
+  const overlap = await p.evaluate(() => [...document.querySelectorAll('.strip button')].filter(b => {
+    const s = [...b.children].map(c => c.getBoundingClientRect()).filter(r => r.width);
+    return s.some((r, i) => s.some((q, j) => j > i && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1));
+  }).length);
+  check(!overlap, `print: no overlapping words in the school box (${overlap})`);
   await p.setViewportSize({ width: 1056, height: 816 });
   await p.screenshot({ path: path.join(OUT, 'print-view.png') });
   await p.emulateMedia({ media: 'screen' });
