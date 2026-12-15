@@ -33,7 +33,7 @@ test('Wednesday early dismissal and a sister\'s appointment push home later', ()
   assert.equal(one(W1, 'ada', '2026-12-16', 'pickup').time, '15:15');
   const home = one(W1, 'ada', '2026-12-16', 'home');
   assert.equal(home.time, '17:00');
-  assert.equal(home.note, "after Bo's swim");
+  assert.equal(home.note, "Bo's swim");
 });
 
 test('a vision therapy appointment counts, home after it; an exam does not', () => {
@@ -68,8 +68,9 @@ test('early dismissal day uses the time from Settings and the form default', () 
 
 test('younger sister: ED when picked up later than her own dismissal', () => {
   assert.equal(one(W1, 'bo', '2026-12-14', 'after').title, 'ED');
-  assert.equal(one(W1, 'bo', '2026-12-16', 'home').note, 'after swim');
-  assert.equal(get(W1, 'bo', '2026-12-14', 'wake').length, 0, 'no routine set, none shown');
+  assert.equal(one(W1, 'bo', '2026-12-16', 'home').note, 'Swim');
+  assert.equal(one(W1, 'bo', '2026-12-14', 'home').note, 'School', 'no appointment: home after school');
+  assert.equal(get(W1, 'bo', '2026-12-14', 'morning').length, 0, 'no routine set, none shown');
 });
 
 test('badges only on school days, routines every day', () => {
@@ -78,10 +79,11 @@ test('badges only on school days, routines every day', () => {
   assert.equal(get(W2, 'ada', '2026-12-28', 'badge').length, 0);
   for (const d of ['2026-12-14', '2026-12-19', '2026-12-25']) {
     const rows = d < '2026-12-21' ? W1 : W2;
-    assert.equal(one(rows, 'ada', d, 'wake').time, '07:00');
     assert.equal(one(rows, 'ada', d, 'morning').title, 'Clean ears');
+    assert.equal(one(rows, 'ada', d, 'morning').time, '07:00', 'at wake-up');
     assert.equal(one(rows, 'ada', d, 'evening').title, 'Take medicine');
-    assert.equal(one(rows, 'ada', d, 'bed').time, '19:30');
+    assert.equal(one(rows, 'ada', d, 'evening').time, '19:30', 'at bedtime');
+    assert.equal(get(rows, 'ada', d, 'wake').length + get(rows, 'ada', d, 'bed').length, 0, 'wake-up and bedtime are not items');
   }
 });
 
@@ -103,8 +105,8 @@ test('ids are stable between builds', () => {
 
 test('merge keeps edits, removals and custom rows, and carries ticks', () => {
   const pick = W1.find(r => r.kid === 'ada' && r.kind === 'writing');
-  const wake = W1.find(r => r.kid === 'ada' && r.kind === 'wake');
-  const bed = W1.find(r => r.kid === 'ada' && r.kind === 'bed');
+  const wake = W1.find(r => r.kid === 'ada' && r.kind === 'morning');
+  const bed = W1.find(r => r.kid === 'ada' && r.kind === 'evening');
   const saved = [
     { ...pick, time: '18:00', source: 'edited' },
     { ...wake, source: 'hidden' },
@@ -142,7 +144,7 @@ test("a parent's calendar: tagged events join that kid's week, no duplicates", (
   assert.equal(skate.emoji, '⛸️');
   const home = one(W, 'ada', '2026-12-18', 'home');
   assert.equal(home.time, '17:30');
-  assert.equal(home.note, 'after 3rd grade ice skating');
+  assert.equal(home.note, '3rd grade ice skating');
   assert.equal(get(W, 'bo', '2026-12-15', 'appt').length, 1);
   assert.ok(!get(W, 'ada', '2026-12-15', 'appt').some(r => /Lunch/.test(r.title)), 'only on the kid it names');
   assert.equal(get(W, 'ada', '2026-12-20', 'appt').length, 1, 'one flight, not two');

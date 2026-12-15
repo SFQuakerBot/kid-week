@@ -8,7 +8,8 @@ A weekly schedule page for kids. It shows each day's routines and after-school p
 
 ## What it does
 
-- **Every day:** wake-up and morning tasks, then bedtime and evening tasks. On school days it also shows when school is out (from the school calendar), ED or Carpool, pickup time, and home time.
+- **Every day:** morning tasks at wake-up time and evening tasks at bedtime (wake-up and bedtime themselves aren't items). Every day has the same three parts, lined up across the week: a header (day, weather, special days such as Share or PE on the right), a school box, then the day's list.
+- **School box:** when school is out, ED or Carpool, pickup time, home time, and what she comes home after ("School", or the afternoon's last appointment). Days without school show a "No school" box in the same place.
   - **Pickup** is the caretaker calendar's "Pickup" event start + 30 min.
   - **Home** is pickup + 30 min. If a kid has an appointment that afternoon, home is the appointment's end + 30 min instead.
   - **Appointments** come from each kid's calendar, the family calendar, and a parent's own calendar (only the events that name her).
@@ -16,11 +17,13 @@ A weekly schedule page for kids. It shows each day's routines and after-school p
 - **Badges** (Share day, PE day) on the school days Settings names.
 - **Vision therapy** on N of 7 days. An appointment on the kid's calendar counts as one; the rest go on the least busy days.
 - **Writing:** N sessions on the days the kid gets home earliest.
-- **Weather:** emoji plus the day's high and low, from Open-Meteo (free, no key).
+- **Weather:** a drawn icon (rain shows drops and a puddle) plus the day's high and low, from Open-Meteo (free, no key).
 - **Editing (edit link only):**
   - Tap any item to change its time, words, emoji or colour, or to remove it.
   - "+ Add" puts a special item on one or more days, and picks an emoji from its words.
   - Tick boxes mark items done.
+  - **Drag** a goal or task (writing, vision therapy, routines, added items, goals) to another day or time; it snaps to :00, :15, :30 or :45, skips school hours, and slots in among that day's items. Drag the little bar under it to change when it ends. Calendar appointments and the school box can't be dragged. On a touch screen, hold for a moment, then drag.
+  - **+ Goal** (under the week) adds a goal for this week: what, how many times, how long. It goes on the least busy days right away with a 🦫, then the page looks the words up (its own word list, then `emoji-index.json`) and swaps in a matching icon. Tap the goal's name to change or delete it.
 - **Refresh** reads the calendars again and rebuilds the default rows. Edited, removed and added rows stay as they are.
   - A week with nothing in it fills itself the first time someone with the edit link opens it.
   - "Back to default" on a changed item lets Refresh rebuild it.
@@ -69,12 +72,19 @@ One row per value: `kid | key | value | note`. A kid of `*` means everyone. Blan
 | `writing_min_week`, `writing_sessions` | kid | `20`, `2` | Weekly writing goal, split into sessions |
 | `vt_days_week`, `vt_match`, `vt_exclude` | kid | `5`, `eye\|vision`, `exam` | Vision therapy days a week; which calendar events count |
 | `weekend_task_time` | kid | `09:00` | Default time for tasks on days without school |
+| `school_start` | `*` | `08:00` | Start of the school day; drags skip from here to home time (default 08:00) |
 
 ## Items tab (written by the page; edit on the page, not here)
 
 `id | kid | date | time | end | emoji | title | kind | color | source | done | note | updated`
 
 `source` is `auto` (built by Refresh), `edited`, `hidden` or `custom`. Refresh replaces only `auto` rows. All cells are plain text.
+
+A weekly goal is one `goaldef` row (dated the week's Monday, `note` like `3 × 15 min`) and one `goal` row per time, with ids `<goal id>-1`, `-2`, ….
+
+## Emoji index
+
+`emoji-index.json` is built from [emojibase-data](https://github.com/milesj/emojibase) (MIT) by `tools/build_emoji_index.mjs`, which keeps emoji up to Emoji 13 and drops flags, skin-tone variants and anything not for kids.
 
 ## Tests
 

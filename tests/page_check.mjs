@@ -87,6 +87,7 @@ async function page(browser, opts = {}) {
   const context = await browser.newContext({ viewport: opts.viewport || { width: 1440, height: 900 }, deviceScaleFactor: 1, timezoneId: 'America/Los_Angeles' });
   await context.route('**/*', route => {
     const url = route.request().url();
+    if (url.endsWith('emoji-index.json')) return new Promise(r => setTimeout(r, opts.slowIndex || 0)).then(() => route.continue());
     if (url.startsWith(BASE) || url.startsWith('data:')) return route.continue();
     if (url.includes('docs.google.com/spreadsheets')) return route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: gviz(url) });
     if (url.startsWith(BACKEND)) {
@@ -109,17 +110,29 @@ async function page(browser, opts = {}) {
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
 try {
   // 1. Edit link, empty week: the page fills it in from the calendars.
-  const { p, errors } = await page(browser, { key: 'testkey123' });
+  const { p, errors } = await page(browser, { key: 'testkey123', slowIndex: 1500 });
   await p.waitForFunction(() => document.querySelectorAll('.day').length === 7 && document.querySelector('.strip'), null, { timeout: 15000 });
   await p.waitForFunction(() => /Updated|filled/i.test(document.getElementById('status').textContent + document.getElementById('toast').textContent), null, { timeout: 15000 }).catch(() => {});
   const mon = await p.locator('.day[data-date="2026-12-14"]').innerText();
   check(/Pickup\s*4:00 pm/.test(mon) && /Home\s*4:30 pm/.test(mon), 'Monday strip: pickup 4:00, home 4:30');
-  check(/Share day/.test(mon), 'Monday shows Share day');
-  check(/Clean ears/.test(mon) && /Take medicine/.test(mon) && /Bedtime/.test(mon), 'Monday routines shown');
+  check(/after\s*School/.test(mon), 'Monday: home after School');
+  check(/Share/.test(await p.locator('.day[data-date="2026-12-14"] .dh').innerText()), 'Monday header shows Share (day)');
+  check(/Clean ears/.test(mon) && /Take medicine/.test(mon), 'Monday routines shown');
+  check(!/Wake up|Bedtime/.test(await p.locator('#week').innerText()), 'no Wake up or Bedtime items');
   const wed = await p.locator('.day[data-date="2026-12-16"]').innerText();
-  check(/after Bo's swim/.test(wed), 'Wednesday explains the later home time');
+  check(/after\s*Bo's swim/.test(wed), 'Wednesday explains the later home time');
+  check(/No school\s*Weekend/.test(await p.locator('.day[data-date="2026-12-19"] .strip').innerText()), 'Saturday: a No school box in the same place');
   check(await p.locator('.track .box').count() === 7, 'goal boxes: 2 writing + 5 vision therapy');
-  check(/☀️/.test(mon) && /60°\/45°/.test(mon), 'weather on the day card');
+  check(await p.locator('.day[data-date="2026-12-14"] .wx svg').count() === 1 && /60°\s*\/45°/.test(mon), 'weather icon and high/low on the day card');
+  const rain = await p.locator('.day[data-date="2026-12-16"] .wx svg').evaluate(svg => ({ drops: svg.querySelectorAll('path[fill="#1565E0"]').length, puddle: svg.querySelectorAll('ellipse').length }));
+  check(rain.drops === 3 && rain.puddle >= 1, `rain: three drops and a puddle (${rain.drops}, ${rain.puddle})`);
+  const lineUp = await p.evaluate(() => {
+    const days = [...document.querySelectorAll('#week .day')];
+    const spread = f => { const v = days.map(f); return Math.max(...v) - Math.min(...v); };
+    return { head: spread(d => d.querySelector('.dh').getBoundingClientRect().height), box: spread(d => d.querySelector('.strip').getBoundingClientRect().height),
+      list: spread(d => d.querySelector('ul.items').getBoundingClientRect().top) };
+  });
+  check(lineUp.head < 1 && lineUp.box < 1 && lineUp.list < 1, `headers, school boxes and lists line up across the week (${JSON.stringify(lineUp)})`);
   check(/Ada's week/.test(await p.locator('h1#title').innerText()), 'title uses the kid name from Settings');
   await p.screenshot({ path: path.join(OUT, 'desktop.png'), fullPage: true });
 
@@ -132,8 +145,8 @@ try {
   await p.waitForFunction(() => document.querySelectorAll('.tt').length && [...document.querySelectorAll('.tt')].filter(e => e.textContent === 'Pack for trip').length === 2, null, { timeout: 10000 });
   check(tabs.Items.filter(r => r[6] === 'Pack for trip' && r[9] === 'custom').length === 2, 'custom item saved on two days');
 
-  // 3. Change Monday's wake-up time; Refresh keeps the change.
-  await p.locator('.day[data-date="2026-12-14"] .it .body', { hasText: 'Wake up' }).click();
+  // 3. Change Monday's ear-cleaning time; Refresh keeps the change.
+  await p.locator('.day[data-date="2026-12-14"] .it .body', { hasText: 'Clean ears' }).click();
   await p.fill('#edTime', '07:15');
   await p.locator('#edSave').click();
   await p.waitForFunction(() => /7:15 am/.test(document.querySelector('.day[data-date="2026-12-14"]').innerText), null, { timeout: 10000 });
@@ -141,6 +154,69 @@ try {
   await p.waitForFunction(() => /Updated from the calendars/.test(document.getElementById('status').textContent), null, { timeout: 15000 });
   check(/7:15 am/.test(await p.locator('.day[data-date="2026-12-14"]').innerText()), 'edited time survives Refresh');
   check(tabs.Items.filter(r => r[6] === 'Pack for trip').length === 2, 'custom items survive Refresh');
+
+  // 3b. Drag Monday's writing to Wednesday: it lands after school, on a quarter hour.
+  const itemRow = id => tabs.Items.find(r => r[0] === id);
+  const settle = () => p.waitForFunction(() => !/Saving/.test(document.getElementById('status').textContent), null, { timeout: 10000 });
+  const drag = async (from, to, steps = 12) => {
+    await p.mouse.move(from.x, from.y); await p.mouse.down();
+    for (let i = 1; i <= steps; i++) await p.mouse.move(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps);
+    await p.mouse.up();
+  };
+  const centre = async loc => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  check(await p.locator('.it.dr').count() > 0 && await p.locator('.it.dr', { hasText: 'appointment' }).count() === 0, 'goals can be dragged; calendar appointments cannot');
+  const wr = p.locator('[data-id="ada-2026-12-14-writing"] .body');
+  const wedItems = await p.locator('.day[data-date="2026-12-16"] ul.items > .it').all();
+  const a = await wedItems[0].boundingBox(), b = await wedItems.at(-1).boundingBox();
+  await drag(await centre(wr), { x: a.x + a.width / 2, y: (a.y + a.height + b.y) / 2 });
+  await p.waitForFunction(() => document.querySelector('.day[data-date="2026-12-16"] [data-id="ada-2026-12-14-writing"]'), null, { timeout: 10000 });
+  await settle();
+  let moved = itemRow('ada-2026-12-14-writing');
+  check(moved && moved[2] === '2026-12-16' && /^1[7-9]:(00|15|30|45)$/.test(moved[3]) && moved[9] === 'edited', `dragged to Wednesday, after school, on a quarter hour (${moved && moved.slice(2, 4)}, ${moved && moved[9]})`);
+  const wedAt = moved[3];
+  check(await p.locator('.day[data-date="2026-12-14"] [data-id="ada-2026-12-14-writing"]').count() === 0, 'gone from Monday');
+  check(/Wed/.test(await p.locator('.track .goal', { hasText: 'Writing' }).innerText()), 'the goal boxes follow it to Wednesday');
+  // Drag it down Wednesday's list, past 5 pm: it stays on a quarter hour.
+  const wr2 = p.locator('.day[data-date="2026-12-16"] [data-id="ada-2026-12-14-writing"] .body');
+  const med = await p.locator('.day[data-date="2026-12-16"] .it', { hasText: 'Take medicine' }).boundingBox();
+  const c2 = await centre(wr2);
+  await drag(c2, { x: c2.x, y: med.y - 4 });
+  await settle();
+  moved = itemRow('ada-2026-12-14-writing');
+  check(moved[2] === '2026-12-16' && /^(1[7-9]):(00|15|30|45)$/.test(moved[3]) && moved[3] > wedAt, `slid later on Wednesday, on a quarter hour (${wedAt} to ${moved[3]})`);
+  // Stretch its end: whole quarter hours, after the start.
+  const rs = p.locator('.day[data-date="2026-12-16"] [data-id="ada-2026-12-14-writing"] .rs');
+  const c3 = await centre(rs);
+  await drag(c3, { x: c3.x, y: c3.y + 30 }, 6);
+  await settle();
+  moved = itemRow('ada-2026-12-14-writing');
+  check(/^\d\d:(00|15|30|45)$/.test(moved[4]) && moved[4] > moved[3], `end stretched to a quarter hour (${moved[3]} to ${moved[4]})`);
+  check(!(await p.locator('#ed').evaluate(d => d.open)), 'a drag does not open the editor');
+
+  // 3c. A new goal: on the week at once with a capybara, then its own icon.
+  await p.locator('.addgoal').click();
+  await p.fill('#gdWhat', 'Practice piano');
+  await p.selectOption('#gdTimes', '3');
+  await p.selectOption('#gdMin', '15');
+  await p.locator('#gdSave').click();
+  await p.waitForFunction(() => [...document.querySelectorAll('#week .it')].filter(e => /Practice piano/.test(e.textContent)).length === 3, null, { timeout: 5000 });
+  const firstLook = await p.locator('#week .it', { hasText: 'Practice piano' }).first().locator('.em').innerText();
+  check(firstLook === '🦫', `new goal shows a capybara first (${firstLook})`);
+  await p.waitForFunction(() => [...document.querySelectorAll('#week .it')].filter(e => /Practice piano/.test(e.textContent)).every(e => e.querySelector('.em').textContent === '🎹'), null, { timeout: 10000 });
+  await settle();
+  const def = tabs.Items.find(r => r[7] === 'goaldef' && r[6] === 'Practice piano');
+  const times = tabs.Items.filter(r => r[7] === 'goal' && r[6] === 'Practice piano');
+  check(def && def[5] === '🎹' && times.length === 3 && times.every(r => r[5] === '🎹'), 'the icon job swapped in 🎹 everywhere, and saved it');
+  check(new Set(times.map(r => r[2])).size === 3 && times.every(r => /:(00|15|30|45)$/.test(r[3]) && r[4] > r[3]), `three different days, quarter hours, 15 minutes each (${times.map(r => r[2].slice(8) + ' ' + r[3] + '-' + r[4]).join(', ')})`);
+  check(times.every(r => !['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'].includes(r[2]) || r[3] >= '16:00'), 'never during school');
+  check(/Practice piano/.test(await p.locator('.track').innerText()) && await p.locator('.track .goal', { hasText: 'Practice piano' }).locator('.box').count() === 3, 'the goal is listed with its boxes');
+  await p.locator('.addgoal').click();
+  await p.fill('#gdWhat', 'Learn a cartwheel');
+  await p.selectOption('#gdTimes', '2');
+  await p.locator('#gdSave').click();
+  await p.waitForFunction(() => /🤸/.test(document.querySelector('.track').textContent), null, { timeout: 10000 }).catch(() => {});
+  check(/🤸/.test(await p.locator('.track').innerText()), 'a goal the word list lacks finds its icon in the emoji index (🤸)');
+  await settle();
 
   // 4. Tick something.
   await p.locator('.day[data-date="2026-12-14"] .it', { hasText: 'Clean ears' }).locator('.tick').click();
@@ -157,7 +233,7 @@ try {
   check(pages === 1, `print is one page (got ${pages}, scale ${fsVar})`);
   const clipped = await p.evaluate(() => [...document.querySelectorAll('#week .day')].filter(d => d.scrollWidth > d.clientWidth + 1).map(d => d.dataset.date));
   check(!clipped.length, 'print: nothing wider than its day column' + (clipped.length ? ': ' + clipped.join(', ') : ''));
-  const overlap = await p.evaluate(() => [...document.querySelectorAll('.strip button')].filter(b => {
+  const overlap = await p.evaluate(() => [...document.querySelectorAll('.strip .sr')].filter(b => {
     const s = [...b.children].map(c => c.getBoundingClientRect()).filter(r => r.width);
     return s.some((r, i) => s.some((q, j) => j > i && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1));
   }).length);
@@ -172,6 +248,7 @@ try {
   const v = await page(browser, { viewport: { width: 390, height: 844 } });
   await v.p.waitForFunction(() => document.querySelectorAll('.day').length === 7 && document.querySelector('.strip'), null, { timeout: 15000 });
   check(await v.p.locator('.add').count() === 0, 'view only: no Add buttons');
+  check(await v.p.locator('.it.dr').count() === 0 && await v.p.locator('.rs').count() === 0, 'view only: nothing to drag');
   check(await v.p.locator('#refresh').isHidden(), 'view only: no Refresh');
   check(await v.p.locator('#print').isVisible(), 'view only: Print still there');
   const wide = await v.p.evaluate(() => document.documentElement.scrollWidth - innerWidth);

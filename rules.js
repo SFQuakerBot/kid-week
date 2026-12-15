@@ -183,10 +183,8 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
     for (const d of dates) {
       const wd = weekday(d), it = info[k.id][d];
 
-      if (k.wake) {
-        add(d, 'wake', { time: k.wake, title: 'Wake up' });
-        list(k.morning).forEach((t, i) => add(d, 'morning', { idSuffix: 'm' + i, time: k.wake, title: t }));
-      }
+      // Wake-up and bedtime set the routines' times; they are not items themselves.
+      list(k.morning).forEach((t, i) => add(d, 'morning', { idSuffix: 'm' + i, time: k.wake || '', title: t }));
 
       if (it.school) {
         const def = defaults[wd] || 'ED';
@@ -207,7 +205,8 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
           if (pickup == null) pickup = after === 'Carpool' ? it.dismissal : sib ? sibOut : null;
         }
 
-        let homeAt = pickup != null ? pickup + travel : null, why = '';
+        // What she comes home after: school, or the afternoon's last appointment (hers or her sister's).
+        let homeAt = pickup != null ? pickup + travel : null, why = 'School';
         if (homeAt != null) {
           const later = ev.filter(e => e.date === d && !e.allDay && kidIds.has(e.cal) &&
             e.startMin >= 12 * 60 && e.startMin < bedtime && e.endMin > pickup);
@@ -215,7 +214,7 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
             if (e.endMin + travel > homeAt) {
               homeAt = e.endMin + travel;
               const what = isVt(kids.find(x => x.id === e.cal), e.title) ? 'vision therapy' : cleanTitle(e.title, kids).toLowerCase();
-              why = e.cal === k.id ? `after ${what}` : `after ${nameOf(e.cal)}'s ${what}`;
+              why = e.cal === k.id ? what[0].toUpperCase() + what.slice(1) : `${nameOf(e.cal)}'s ${what}`;
             }
           }
         }
@@ -240,10 +239,7 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
         });
       }
 
-      if (k.bedtime) {
-        list(k.evening).forEach((t, i) => add(d, 'evening', { idSuffix: 'e' + i, time: k.bedtime, title: t }));
-        add(d, 'bed', { time: k.bedtime, title: 'Bedtime' });
-      }
+      list(k.evening).forEach((t, i) => add(d, 'evening', { idSuffix: 'e' + i, time: k.bedtime || '', title: t }));
     }
 
     // Free time slot on a non-school day: the default time, moved past this kid's events.
@@ -294,7 +290,7 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
 }
 
 // Sort order inside a day: timed items by time; untimed badges first.
-const KIND_ORDER = { noschool: 0, badge: 1, wake: 2, morning: 3, out: 4, after: 5, pickup: 6, home: 7, appt: 8, vt: 9, writing: 10, custom: 11, evening: 12, bed: 13 };
+const KIND_ORDER = { noschool: 0, badge: 1, wake: 2, morning: 3, out: 4, after: 5, pickup: 6, home: 7, appt: 8, vt: 9, writing: 10, goal: 11, custom: 12, evening: 13, bed: 14 };
 export function sortItems(a, b) {
   const ta = toMin(a.time), tb = toMin(b.time);
   if ((ta == null) !== (tb == null)) return ta == null ? -1 : 1;

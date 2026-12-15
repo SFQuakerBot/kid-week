@@ -2,12 +2,18 @@
 // edits and refreshes through the family's Google Apps Script (needs the edit
 // key), and prints the week on one Letter landscape page.
 import { CONFIG } from './config.js';
-import { buildWeek, readSettings, mondayOf, weekDates, addDays, weekday, fmtTime, sortItems, mergeAuto } from './rules.js';
-import { dress, emojiFor, colorFor, colorPair, COLORS, EMOJI_CHOICES, weatherEmoji } from './look.js';
+import { buildWeek, readSettings, mondayOf, weekDates, addDays, weekday, fmtTime, sortItems, mergeAuto, toMin, toHHMM } from './rules.js';
+import { dress, emojiFor, colorFor, colorPair, COLORS, EMOJI_CHOICES, weatherKind, weatherSvg, findIcon, GOAL_EMOJI } from './look.js';
 
 const $ = id => document.getElementById(id);
-const STRIP = ['out', 'after', 'pickup', 'home'];
-const CHIP = ['badge', 'noschool'];
+// Kinds shown in the day's header and school box, not in its list.
+const BOXED = new Set(['out', 'after', 'pickup', 'home', 'badge', 'noschool']);
+// Never shown as items: old wake-up/bedtime rows, and goal definitions (shown under the week).
+const HIDE = new Set(['wake', 'bed', 'goaldef']);
+// What can be dragged to another day or time (calendar appointments and school facts can't).
+const DRAG = new Set(['writing', 'vt', 'custom', 'goal', 'morning', 'evening']);
+const canDrag = r => DRAG.has(r.kind) && !/-vtappt-/.test(r.id);
+const Q = 15; // minutes: drags snap to :00, :15, :30, :45
 const S = { rows: [], settings: { global: {}, kids: [] }, kid: null, monday: null, items: [], weather: {}, key: null, backend: '', school: null, busy: false };
 const SCHOOL_DATES = 'https://sffs-class-sites.github.io/class-sites/shared/important-dates/data.json';
 
@@ -101,8 +107,8 @@ async function loadWeather() {
     const d = j.daily || {};
     (d.time || []).forEach((day, i) => {
       if (d.weather_code[i] == null) return;
-      const [emoji, words] = weatherEmoji(d.weather_code[i]);
-      S.weather[day] = { emoji, words, hi: Math.round(d.temperature_2m_max[i]), lo: Math.round(d.temperature_2m_min[i]) };
+      const [kind, words] = weatherKind(d.weather_code[i]);
+      S.weather[day] = { kind, words, hi: Math.round(d.temperature_2m_max[i]), lo: Math.round(d.temperature_2m_min[i]) };
     });
   } catch { /* no weather is fine */ }
 }
@@ -126,7 +132,8 @@ async function load() {
   applySettings();
   render();
   loadWeather().then(render);
-  if (S.key && S.backend && !S.items.length) refresh(true);
+  if (S.key && S.backend && !S.items.some(r => r.source === 'auto' || r.source === 'edited')) refresh(true);
+  else if (S.key && S.backend) S.items.filter(r => r.kind === 'goaldef' && r.emoji === GOAL_EMOJI).forEach(iconJob);
 }
 
 function applySettings() {
@@ -145,6 +152,16 @@ async function save(upserts, deletes = []) {
     S.items = res.items; render(); status('Saved ✓');
   } catch (e) { status('Not saved: ' + e.message, true); toast('Not saved'); await load(); }
   finally { busy(false); }
+}
+
+// Show a change at once, then save it.
+async function commit(upserts, deletes = []) {
+  const byId = new Map(S.items.map(r => [r.id, r]));
+  upserts.forEach(u => byId.set(u.id, u));
+  deletes.forEach(id => byId.delete(id));
+  S.items = [...byId.values()];
+  render();
+  await save(upserts, deletes);
 }
 
 async function refresh(first) {
@@ -209,71 +226,363 @@ function render() {
 }
 
 function dayCard(d, isToday, canEdit) {
-  const mine = S.items.filter(r => r.kid === S.kid && r.date === d);
+  const mine = S.items.filter(r => r.kid === S.kid && r.date === d && !HIDE.has(r.kind));
   const rows = mine.filter(r => r.source !== 'hidden').map(dress).sort(sortItems);
   const hidden = mine.filter(r => r.source === 'hidden');
   const wd = weekday(d), w = S.weather[d];
   const by = k => rows.find(r => r.kind === k);
+  const edit = r => () => { if (r && canEdit && !dragJustEnded()) openEditor(r); };
 
-  const card = h('section', { class: 'day' + (isToday ? ' today' : ''), 'aria-label': `${wd} ${md(d)}`, 'data-date': d },
-    h('div', { class: 'dh', style: `background:var(--${wd.toLowerCase()})` },
-      h('span', { class: 'dn', text: wd }), h('span', { class: 'dd', text: md(d) }),
-      w ? h('span', { class: 'wx', title: w.words }, h('b', { class: 'ej', text: w.emoji }), `${w.hi}°/${w.lo}°`) : null));
+  // Header: day and date, the weather under them; special days on the right.
+  const wx = h('span', { class: 'wx', title: w ? w.words : '' });
+  if (w) { wx.innerHTML = weatherSvg(w.kind); wx.append(h('b', { text: `${w.hi}°` }), h('span', { class: 'lo', text: `/${w.lo}°` })); }
+  else wx.classList.add('none');
+  const head = h('div', { class: 'dh', style: `background:var(--${wd.toLowerCase()})` },
+    // The month is in the page title; a day shows it only on the 1st.
+    h('div', { class: 'dl' }, h('div', { class: 'dt' }, h('span', { class: 'dn', text: wd }), h('span', { class: 'dd', text: d.endsWith('-01') ? md(d) : String(+d.slice(8)) })), wx),
+    h('div', { class: 'bd' }, rows.filter(r => r.kind === 'badge').map(r =>
+      h('button', { class: 'bdg', onclick: edit(r), title: r.title }, h('span', { class: 'ej', text: r.emoji }), r.title.replace(/\s+day$/i, '')))));
 
-  const chips = rows.filter(r => CHIP.includes(r.kind));
-  if (chips.length) card.append(h('div', { class: 'chips' }, chips.map(r => {
-    const [bg, ink] = colorPair(r.color);
-    return h('button', { class: 'chip', style: `background:${bg};color:${ink}`, onclick: () => canEdit && openEditor(r) }, h('span', { class: 'ej', text: r.emoji }), ' ' + r.title);
-  })));
-
-  if (STRIP.some(by)) {
-    const cell = (r, label) => r ? h('button', { onclick: () => canEdit && openEditor(r), title: r.note || '' },
-      h('span', { class: 'ej', text: r.emoji }), h('span', { class: 'k', text: label }), h('span', { class: 'v', text: r.time ? fmtTime(r.time) : (r.kind === 'after' ? '' : '?') })) : h('span');
-    const after = by('after'), home = by('home');
-    const why = [after && after.note, home && home.note && `Home ${home.note}`].filter(Boolean).join(' · ');
-    card.append(h('div', { class: 'strip' },
-      cell(by('out'), by('out')?.title === 'Out early' ? 'Out early' : 'Out'),
-      after ? h('button', { onclick: () => canEdit && openEditor(after) }, h('span', { class: 'ej', text: after.emoji }), h('span', { class: 'v', text: after.title })) : h('span'),
-      cell(by('pickup'), 'Pickup'), cell(home, 'Home'),
-      why ? h('span', { class: 'why', text: why }) : null));
+  // School box: the same five lines every school day; one "No school" box otherwise.
+  let box;
+  if (by('out')) {
+    const line = (r, cls, ...kids) => r ? h('button', { class: 'sr ' + cls, onclick: edit(r), title: r.note || '' }, ...kids) : h('span', { class: 'sr' });
+    const out = by('out'), after = by('after'), pickup = by('pickup'), home = by('home');
+    box = h('div', { class: 'strip' },
+      line(out, 'out', h('span', { class: 'ej', text: out.emoji }), h('span', { class: 'k', text: 'Out' }), h('span', { class: 'v', text: fmtTime(out.time) }),
+        out.title === 'Out early' ? h('span', { class: 'fm', text: 'early' }) : null),
+      line(after, 'aft', h('span', { class: 'ej', text: after?.emoji }), h('span', { class: 'v', text: after?.title }),
+        after?.note ? h('span', { class: 'fm', text: after.note.replace(/^Dismissal form says /, 'form: ') }) : null),
+      line(pickup, 'pick', h('span', { class: 'ej', text: pickup?.emoji }), h('span', { class: 'k', text: 'Pickup' }), h('span', { class: 'v', text: pickup?.time ? fmtTime(pickup.time) : '?' })),
+      line(home, 'home', h('span', { class: 'ej', text: home?.emoji }), h('span', { class: 'k', text: 'Home' }), h('span', { class: 'v', text: home?.time ? fmtTime(home.time) : '?' })),
+      line(home, 'ha', h('span', { class: 'k', text: 'after' }), h('span', { class: 'v', text: home?.note || 'School' })));
+  } else {
+    const ns = by('noschool');
+    const why = ns ? ns.title.replace(/^No school:\s*/i, '') : (wd === 'Sat' || wd === 'Sun' ? 'Weekend' : '');
+    box = h('div', { class: 'strip off', onclick: edit(ns) },
+      h('span', { class: 'big', text: ns ? ns.emoji : '🏡' }), h('b', { text: 'No school' }), why ? h('span', { class: 'why', text: why }) : null);
   }
 
-  card.append(h('ul', { class: 'items' }, rows.filter(r => !STRIP.includes(r.kind) && !CHIP.includes(r.kind)).map(r => itemRow(r, canEdit))));
-
-  if (canEdit) card.append(h('div', { class: 'addrow' },
+  const list = h('ul', { class: 'items' }, rows.filter(r => !BOXED.has(r.kind)).map(r => itemRow(r, canEdit)));
+  const foot = h('div', { class: 'addrow' }, canEdit ? [
     h('button', { class: 'add', onclick: () => openEditor(null, d) }, '+ Add'),
-    hidden.length ? h('button', { class: 'hid', onclick: () => save(hidden.map(r => ({ ...r, source: 'auto' }))) }, `Show ${hidden.length} removed`) : null));
-  return card;
+    hidden.length ? h('button', { class: 'hid', onclick: () => save(hidden.map(r => ({ ...r, source: 'auto' }))) }, `Show ${hidden.length} removed`) : null,
+  ] : []);
+  return h('section', { class: 'day' + (isToday ? ' today' : ''), 'aria-label': `${wd} ${md(d)}`, 'data-date': d }, head, box, list, foot);
 }
 
 function itemRow(r, canEdit) {
   const [bg, ink] = colorPair(r.color);
-  const done = !!r.done;
-  return h('li', { class: 'it' + (done ? ' done' : ''), style: `background:${bg};color:${ink}` },
+  const done = !!r.done, dr = canEdit && canDrag(r);
+  return h('li', { class: 'it' + (done ? ' done' : '') + (dr ? ' dr' : ''), style: `background:${bg};color:${ink}`, 'data-id': r.id },
     h('button', {
       class: 'tick', 'aria-pressed': String(done), 'aria-label': (done ? 'Done: ' : 'Not done: ') + r.title, disabled: !canEdit,
       onclick: () => save([{ ...r, done: done ? '' : '1' }]),
     }),
-    h('button', { class: 'body', onclick: () => canEdit && openEditor(r), title: canEdit ? 'Change' : '' },
+    h('button', { class: 'body', onclick: () => { if (canEdit && !dragJustEnded()) openEditor(r); }, title: canEdit ? (dr ? 'Tap to change, or drag to another day or time' : 'Change') : '' },
       h('span', { class: 'em', text: r.emoji }),
       r.time ? h('span', { class: 'tm', text: fmtTime(r.time) }) : null,
-      r.time && r.end ? h('span', { class: 'te', text: 'to ' + fmtTime(r.end) }) : null,
+      h('span', { class: 'te', text: r.time && r.end ? 'to ' + fmtTime(r.end) : '' }),
       h('span', { class: 'tt', text: r.title }),
-      r.note ? h('span', { class: 'nt', text: r.note }) : null));
+      r.note ? h('span', { class: 'nt', text: r.note }) : null),
+    dr && r.time ? h('span', { class: 'rs', title: 'Drag to change when it ends', 'aria-hidden': 'true' }) : null);
 }
+
+const byWhen = (a, b) => (a.date + (a.time || '')) < (b.date + (b.time || '')) ? -1 : 1;
 
 function renderTrack(kid, canEdit) {
   const mine = S.items.filter(r => r.kid === S.kid && r.source !== 'hidden');
   const goals = [];
   const box = (r, label) => h('span', { class: 'box' + (r.done ? ' on' : ''), title: r.title, text: r.done ? '✓ ' + label : label });
-  const writing = mine.filter(r => r.kind === 'writing').sort((a, b) => a.date < b.date ? -1 : 1);
+  const writing = mine.filter(r => r.kind === 'writing').sort(byWhen);
   if (+kid.writing_min_week > 0 || writing.length)
     goals.push(h('div', { class: 'goal' }, '✏️ Writing', writing.map(r => box(r, weekday(r.date))), h('span', { text: `= ${kid.writing_min_week || '?'} min` })));
-  const vt = mine.filter(r => r.kind === 'vt').sort((a, b) => a.date < b.date ? -1 : 1);
+  const vt = mine.filter(r => r.kind === 'vt').sort(byWhen);
   if (+kid.vt_days_week > 0 || vt.length)
     goals.push(h('div', { class: 'goal' }, '👀 Vision therapy', vt.map(r => box(r, weekday(r.date))), h('span', { text: `${kid.vt_days_week || vt.length} days` })));
+  for (const g of mine.filter(r => r.kind === 'goaldef').sort(byWhen)) {
+    goals.push(h('div', { class: 'goal' },
+      h('button', { class: 'gname', onclick: () => canEdit && openGoal(g), title: canEdit ? 'Change this goal' : '' }, h('span', { class: 'em', text: g.emoji }), g.title),
+      goalItems(g.id).filter(r => r.source !== 'hidden').sort(byWhen).map(r => box(r, weekday(r.date))),
+      g.note ? h('span', { text: g.note }) : null));
+  }
+  if (canEdit) goals.push(h('button', { class: 'add addgoal', onclick: () => openGoal(null) }, '+ Goal'));
   $('track').hidden = !goals.length;
   $('track').replaceChildren(h('h2', { text: 'This week\'s goals' }), ...goals);
+}
+
+// ---------- weekly goals ----------
+// A goal is one 'goaldef' row (dated the week's Monday; note "3 × 15 min") and
+// one 'goal' row per time, with ids "<goal id>-1", "-2", … Both are custom rows,
+// so Refresh never touches them.
+const goalItems = id => S.items.filter(r => r.kind === 'goal' && r.id.startsWith(id + '-') && /^\d+$/.test(r.id.slice(id.length + 1)));
+const goalPlan = g => { const m = /(\d+)\D+(\d+)/.exec(g.note || ''); return m ? { n: +m[1], min: +m[2] } : { n: goalItems(g.id).length || 1, min: 15 }; };
+const kidOf = () => S.settings.kids.find(k => k.id === S.kid) || {};
+const LOAD_KINDS = new Set(['appt', 'vt', 'writing', 'goal', 'custom']);
+
+// The first free quarter hour from `from` that fits `min` minutes on a day.
+function freeSlot(rows, from, min, skipId) {
+  const busy = rows.filter(r => r.time && r.id !== skipId && LOAD_KINDS.has(r.kind))
+    .map(r => [toMin(r.time), r.end ? toMin(r.end) : toMin(r.time) + Q]);
+  let t = Math.ceil(from / Q) * Q;
+  for (let g = 0; g < 60; g++) { const c = busy.find(([a, b]) => a < t + min && b > t); if (!c) break; t = Math.ceil(c[1] / Q) * Q; }
+  return t;
+}
+
+// Put `count` new times of a goal on the least busy days, after school or in the morning on days off.
+function placeGoal(g, count, min, firstIndex) {
+  const k = kidOf(), have = new Set(goalItems(g.id).map(r => r.date));
+  const days = weekDates(S.monday).map(d => {
+    const rows = S.items.filter(r => r.kid === S.kid && r.date === d && r.source !== 'hidden' && !HIDE.has(r.kind));
+    const home = rows.find(r => r.kind === 'home'), school = rows.some(r => r.kind === 'out');
+    const from = school ? (toMin(home?.time) ?? 16 * 60) : (toMin(k.weekend_task_time) ?? 9 * 60);
+    return { d, rows, from, load: rows.filter(r => LOAD_KINDS.has(r.kind)).length + (have.has(d) ? 10 : 0) };
+  });
+  const order = [...days].sort((a, b) => a.load - b.load || (a.d < b.d ? -1 : 1));
+  const pick = Array.from({ length: count }, (_, i) => order[i % order.length]).sort((a, b) => a.d < b.d ? -1 : 1);
+  return pick.map((x, i) => {
+    const t = freeSlot(x.rows, x.from, min);
+    const row = { id: `${g.id}-${firstIndex + i}`, kid: S.kid, date: x.d, time: toHHMM(t), end: toHHMM(t + min), emoji: g.emoji, title: g.title, kind: 'goal', color: g.color, source: 'custom', done: '', note: '' };
+    x.rows.push(row);
+    return row;
+  });
+}
+
+const GD = { goal: null };
+function openGoal(g) {
+  if (!S.key || !S.backend) return;
+  GD.goal = g;
+  const plan = g ? goalPlan(g) : { n: 3, min: 15 };
+  $('gdTitle').textContent = g ? 'Change this goal' : 'A new goal for this week';
+  $('gdWhat').value = g ? g.title : '';
+  $('gdTimes').value = String(plan.n);
+  $('gdMin').value = String(plan.min);
+  $('gdDel').hidden = !g;
+  $('gd').showModal();
+  $('gdWhat').focus();
+}
+
+async function saveGoal() {
+  const title = $('gdWhat').value.trim();
+  if (!title) return;
+  const n = +$('gdTimes').value, min = +$('gdMin').value, note = `${n} × ${min} min`;
+  $('gd').close();
+  const g = GD.goal;
+  if (!g) {
+    // Saved at once with a capybara; the icon job swaps in a better icon.
+    const def = { id: `${S.kid}-${S.monday}-g${Math.random().toString(36).slice(2, 8)}`, kid: S.kid, date: S.monday, time: '', end: '',
+      emoji: GOAL_EMOJI, title, kind: 'goaldef', color: colorFor({ title, kind: 'custom' }), source: 'custom', done: '', note };
+    await commit([def, ...placeGoal(def, n, min, 1)]);
+    iconJob(def);
+    return;
+  }
+  const renamed = title !== g.title;
+  const def = { ...g, title, note, emoji: renamed ? GOAL_EMOJI : g.emoji };
+  const items = goalItems(g.id).sort((a, b) => +a.id.split('-').pop() - +b.id.split('-').pop());
+  const ups = [def], dels = [];
+  items.forEach((r, i) => {
+    if (i >= n) { dels.push(r.id); return; }
+    ups.push({ ...r, title, emoji: renamed && r.emoji === g.emoji ? GOAL_EMOJI : r.emoji, end: r.time ? toHHMM(toMin(r.time) + min) : r.end });
+  });
+  if (n > items.length) ups.push(...placeGoal(def, n - items.length, min, Math.max(0, ...items.map(r => +r.id.split('-').pop())) + 1));
+  await commit(ups, dels);
+  if (renamed) iconJob(def);
+}
+
+function wireGoals() {
+  $('gdTimes').replaceChildren(...[1, 2, 3, 4, 5, 6, 7].map(n => h('option', { value: n, text: n === 1 ? '1 time' : `${n} times` })));
+  $('gdMin').replaceChildren(...[10, 15, 20, 30, 45, 60].map(n => h('option', { value: n, text: `${n} minutes` })));
+  $('gdForm').addEventListener('submit', e => { e.preventDefault(); saveGoal(); });
+  $('gdCancel').onclick = () => $('gd').close();
+  $('gdDel').onclick = () => { const g = GD.goal; $('gd').close(); commit([], [g.id, ...goalItems(g.id).map(r => r.id)]); };
+}
+
+// The icon job: after a goal is saved with its capybara, look its words up
+// (the page's own word list, then emoji-index.json, a kid-safe emoji word
+// list) and swap the capybara for the best match, on the goal and every time
+// it is planned. Nothing found: the capybara stays.
+let INDEX = null;
+const tried = new Set();
+async function iconJob(g) {
+  const key = g.id + '|' + g.title;
+  if (tried.has(key)) return;
+  tried.add(key);
+  INDEX ||= fetch('emoji-index.json').then(r => r.json()).catch(() => []);
+  const emoji = findIcon(g.title, await INDEX);
+  const cur = S.items.find(r => r.id === g.id);
+  if (!emoji || !cur || cur.emoji !== GOAL_EMOJI || cur.title !== g.title) return;
+  await commit([{ ...cur, emoji }, ...goalItems(g.id).filter(r => r.emoji === GOAL_EMOJI).map(r => ({ ...r, emoji }))]);
+  toast(`${emoji} is the icon for "${g.title}"`);
+}
+
+// ---------- drag to move; drag the bottom edge to change the end ----------
+const DR = { on: false, pending: null };
+let lastDragEnd = 0;
+const dragJustEnded = () => Date.now() - lastDragEnd < 400;
+const snapQ = m => Math.round(m / Q) * Q;
+
+// When this kid's day runs (wake-up to bedtime), and the school hours a drag skips.
+function dayWindow(d) {
+  const k = kidOf(), rows = S.items.filter(r => r.kid === S.kid && r.date === d && r.source !== 'hidden');
+  const out = rows.find(r => r.kind === 'out'), home = rows.find(r => r.kind === 'home');
+  return {
+    start: toMin(k.wake) ?? 7 * 60, end: toMin(k.bedtime) ?? 20 * 60,
+    schoolFrom: out ? (toMin(S.settings.global.school_start) ?? 8 * 60) : null,
+    schoolTo: out ? (toMin(home?.time) ?? toMin(out.time)) : null,
+  };
+}
+function fitTime(t, d, dur) {
+  const w = dayWindow(d);
+  t = snapQ(t);
+  if (w.schoolFrom != null && t > w.schoolFrom - Math.max(dur, Q) && t < w.schoolTo) t = Math.ceil(w.schoolTo / Q) * Q;
+  return Math.max(w.start, Math.min(t, w.end));
+}
+const durOf = r => r.end && r.time ? toMin(r.end) - toMin(r.time) : 0;
+function defaultDur(r) {
+  if (r.kind === 'goal') { const g = S.items.find(x => x.kind === 'goaldef' && r.id.startsWith(x.id + '-')); if (g) return goalPlan(g).min; }
+  const m = /(\d+)\s*min/.exec(r.title || '');
+  return m ? +m[1] : Q;
+}
+
+// Where each day's list sits, measured once when a drag starts (page coordinates).
+function measure(skipId) {
+  return [...document.querySelectorAll('#week .day')].map(card => {
+    const c = card.getBoundingClientRect(), ul = card.querySelector('ul.items').getBoundingClientRect();
+    const rows = [...card.querySelectorAll('ul.items > .it')].filter(li => li.dataset.id !== skipId).map(li => {
+      const r = S.items.find(x => x.id === li.dataset.id), b = li.getBoundingClientRect();
+      return { t: toMin(r?.time), top: b.top + scrollY, bottom: b.bottom + scrollY, kind: r?.kind };
+    }).filter(x => x.t != null);
+    return { card, date: card.dataset.date, left: c.left + scrollX, right: c.right + scrollX, top: c.top + scrollY, bottom: c.bottom + scrollY, listTop: ul.top + scrollY, rows };
+  });
+}
+
+// The list reads as a time line: each item's middle is its time, and the
+// space between two items runs between their times. School hours are left out
+// of that line, so the space before an evening item is the afternoon, not the
+// whole school day.
+function timeAt(c, y) {
+  const w = dayWindow(c.date), gap = w.schoolFrom != null ? Math.max(0, w.schoolTo - w.schoolFrom) : 0;
+  const squeeze = t => gap && t > w.schoolFrom ? Math.max(w.schoolFrom, t - gap) : t;
+  const open = e => gap && e > w.schoolFrom ? e + gap : e;
+  const pts = [{ y: c.listTop, e: squeeze(w.start) }, ...c.rows.map(r => ({ y: (r.top + r.bottom) / 2, e: squeeze(r.t) })), { y: c.bottom - 6, e: squeeze(w.end) }];
+  for (let i = 1; i < pts.length; i++) pts[i].e = Math.max(pts[i].e, pts[i - 1].e);
+  if (y <= pts[0].y) return open(pts[0].e);
+  for (let i = 1; i < pts.length; i++) {
+    if (y <= pts[i].y) { const a = pts[i - 1], b = pts[i]; return open(b.y > a.y ? a.e + (y - a.y) / (b.y - a.y) * (b.e - a.e) : b.e); }
+  }
+  return open(pts.at(-1).e);
+}
+
+function wireDrag() {
+  const cancelPending = () => { if (DR.pending) { clearTimeout(DR.pending.timer); DR.pending = null; } };
+  $('week').addEventListener('pointerdown', e => {
+    if (!S.key || !S.backend || DR.on || e.button > 0) return;
+    const li = e.target.closest('.it.dr');
+    if (!li || e.target.closest('.tick')) return;
+    const r = S.items.find(x => x.id === li.dataset.id);
+    if (!r) return;
+    const mode = e.target.closest('.rs') ? 'end' : 'move';
+    DR.pending = { r, li, mode, x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType !== 'mouse' };
+    if (mode === 'end') { e.preventDefault(); beginDrag(); }
+    else if (DR.pending.touch) DR.pending.timer = setTimeout(beginDrag, 280); // hold, then drag; a quick swipe still scrolls
+  });
+  $('week').addEventListener('contextmenu', e => { if (e.target.closest('.it.dr')) e.preventDefault(); });
+  addEventListener('pointermove', e => {
+    const p = DR.pending;
+    if (p && e.pointerId === p.id) {
+      const dist = Math.hypot(e.clientX - p.x, e.clientY - p.y);
+      if (p.touch && dist > 8) cancelPending();
+      else if (!p.touch && dist > 5) beginDrag();
+    }
+    if (DR.on && e.pointerId === DR.id) { DR.cx = e.clientX; DR.cy = e.clientY; moveDrag(); }
+  });
+  addEventListener('pointerup', e => { if (DR.on && e.pointerId === DR.id) endDrag(true); else cancelPending(); });
+  addEventListener('pointercancel', () => { if (DR.on) endDrag(false); else cancelPending(); });
+  addEventListener('keydown', e => { if (DR.on && e.key === 'Escape') endDrag(false); });
+  addEventListener('touchmove', e => { if (DR.on) e.preventDefault(); }, { passive: false });
+}
+
+function beginDrag() {
+  const p = DR.pending;
+  if (!p) return;
+  clearTimeout(p.timer);
+  DR.pending = null;
+  Object.assign(DR, { on: true, r: p.r, li: p.li, mode: p.mode, id: p.id, cx: p.x, cy: p.y, x0: p.x, y0: p.y, target: null });
+  document.documentElement.classList.add('dragging');
+  p.li.classList.add('lifted');
+  if (navigator.vibrate) try { navigator.vibrate(12); } catch {}
+  if (DR.mode === 'move') {
+    DR.cards = measure(p.r.id);
+    const b = p.li.getBoundingClientRect();
+    DR.dx = p.x - b.left; DR.dy = p.y - b.top; DR.h = b.height;
+    DR.ghost = p.li.cloneNode(true);
+    DR.ghost.classList.remove('lifted');
+    DR.ghost.classList.add('ghost');
+    DR.ghost.style.width = b.width + 'px';
+    DR.bubble = h('span', { class: 'bubble' });
+    DR.ghost.append(DR.bubble);
+    DR.line = h('div', { class: 'dropline' });
+    document.body.append(DR.ghost, DR.line);
+  } else {
+    DR.start = toMin(p.r.time);
+    DR.end0 = p.r.end ? toMin(p.r.end) : DR.start + defaultDur(p.r);
+    DR.te = p.li.querySelector('.te');
+  }
+  const tick = () => {
+    if (!DR.on) return;
+    const edge = 70, v = DR.cy < edge ? -12 : DR.cy > innerHeight - edge ? 12 : 0;
+    if (v) { scrollBy(0, v); moveDrag(); }
+    DR.raf = requestAnimationFrame(tick);
+  };
+  DR.raf = requestAnimationFrame(tick);
+  moveDrag();
+}
+
+function moveDrag() {
+  const r = DR.r;
+  if (DR.mode === 'end') {
+    const steps = Math.round((DR.cy - DR.y0) / 14);
+    DR.newEnd = steps ? Math.min(23 * 60 + 45, Math.max(DR.start + Q, snapQ(DR.end0 + steps * Q))) : null;
+    if (DR.te) DR.te.textContent = 'to ' + fmtTime(toHHMM(DR.newEnd ?? DR.end0));
+    return;
+  }
+  DR.ghost.style.left = (DR.cx - DR.dx) + 'px';
+  DR.ghost.style.top = (DR.cy - DR.dy) + 'px';
+  const px = DR.cx + scrollX, py = DR.cy + scrollY;
+  let c = DR.cards.find(x => px >= x.left && px <= x.right && py >= x.top && py <= x.bottom);
+  if (!c) c = DR.cards.filter(x => py >= x.top && py <= x.bottom).sort((a, b) => Math.abs(px - (a.left + a.right) / 2) - Math.abs(px - (b.left + b.right) / 2))[0];
+  document.querySelectorAll('.day.target').forEach(x => x.classList.remove('target'));
+  if (!c) { DR.target = null; DR.line.hidden = true; DR.bubble.textContent = 'Drop on a day'; return; }
+  c.card.classList.add('target');
+  const dur = durOf(r);
+  // The item's middle sets its time, like the items around it.
+  const t = fitTime(timeAt(c, py - DR.dy + DR.h / 2), c.date, dur);
+  DR.target = { date: c.date, t };
+  DR.bubble.textContent = `${weekday(c.date)} · ${fmtTime(toHHMM(t))}` + (dur ? ` to ${fmtTime(toHHMM(t + dur))}` : '');
+  // Show where it slots in among that day's items.
+  const next = c.rows.find(x => x.t > t);
+  const prev = [...c.rows].reverse().find(x => x.t <= t);
+  const y = next && prev ? (prev.bottom + next.top) / 2 : next ? next.top - 3 : prev ? prev.bottom + 3 : c.listTop + 4;
+  Object.assign(DR.line.style, { left: (c.left + 8) + 'px', width: (c.right - c.left - 16) + 'px', top: (y - 2) + 'px' });
+  DR.line.hidden = false;
+}
+
+function endDrag(commitIt) {
+  cancelAnimationFrame(DR.raf);
+  DR.on = false;
+  lastDragEnd = Date.now();
+  document.documentElement.classList.remove('dragging');
+  DR.li?.classList.remove('lifted');
+  DR.ghost?.remove(); DR.line?.remove(); DR.ghost = DR.line = null;
+  document.querySelectorAll('.day.target').forEach(x => x.classList.remove('target'));
+  const r = DR.r, src = r.source === 'auto' ? 'edited' : r.source;
+  if (!commitIt) { if (DR.mode === 'end' && DR.te) DR.te.textContent = r.end ? 'to ' + fmtTime(r.end) : ''; return; }
+  if (DR.mode === 'move' && DR.target) {
+    const { date, t } = DR.target, dur = durOf(r), time = toHHMM(t);
+    if (date !== r.date || time !== r.time) commit([{ ...r, date, time, end: dur ? toHHMM(t + dur) : r.end, source: src }]);
+  } else if (DR.mode === 'end' && DR.newEnd != null && toHHMM(DR.newEnd) !== r.end) {
+    commit([{ ...r, end: toHHMM(DR.newEnd), source: src }]);
+  }
 }
 
 // ---------- editor ----------
@@ -391,6 +700,8 @@ function start() {
   addEventListener('beforeprint', () => { if (!document.documentElement.classList.contains('pp')) prepPrint(); });
   addEventListener('afterprint', endPrint);
   wireEditor();
+  wireGoals();
+  wireDrag();
   load();
 }
 start();
