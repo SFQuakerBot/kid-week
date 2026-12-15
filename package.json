@@ -6,6 +6,6 @@
     "test": "node --test tests/rules.test.mjs tests/apps_script.test.mjs && node tests/page_check.mjs"
   },
   "devDependencies": {
-    "playwright": "1.58.2"
+    "playwright": "1.66.0"
   }
 }
