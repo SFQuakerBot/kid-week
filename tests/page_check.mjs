@@ -84,7 +84,7 @@ await new Promise(r => server.listen(0, r));
 const BASE = `http://127.0.0.1:${server.address().port}/`;
 
 async function page(browser, opts = {}) {
-  const context = await browser.newContext({ viewport: opts.viewport || { width: 1440, height: 900 }, deviceScaleFactor: 1, timezoneId: 'America/Los_Angeles' });
+  const context = await browser.newContext({ viewport: opts.viewport || { width: 1440, height: 900 }, deviceScaleFactor: 1, timezoneId: 'America/Los_Angeles', isMobile: !!opts.mobile, hasTouch: !!opts.mobile });
   await context.route('**/*', route => {
     const url = route.request().url();
     if (url.endsWith('emoji-index.json')) return new Promise(r => setTimeout(r, opts.slowIndex || 0)).then(() => route.continue());
@@ -217,6 +217,11 @@ try {
   await p.waitForFunction(() => /🤸/.test(document.querySelector('.track').textContent), null, { timeout: 10000 }).catch(() => {});
   check(/🤸/.test(await p.locator('.track').innerText()), 'a goal the word list lacks finds its icon in the emoji index (🤸)');
   await settle();
+  p.once('dialog', d => d.accept());
+  await p.locator('.goal', { hasText: 'Learn a cartwheel' }).locator('.gx').click();
+  await p.waitForFunction(() => !/cartwheel/.test(document.querySelector('.track').textContent), null, { timeout: 10000 });
+  await settle();
+  check(!tabs.Items.some(r => /cartwheel/i.test(r[6] || '')) && !/cartwheel/i.test(await p.locator('#week').innerText()), 'the × removes a goal and its times');
 
   // 4. Tick something.
   await p.locator('.day[data-date="2026-12-14"] .it', { hasText: 'Clean ears' }).locator('.tick').click();
@@ -285,6 +290,42 @@ try {
   const fit2 = await p.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--fs'), document.getElementById('sheet').scrollHeight, innerWidth]);
   check(pages2 === 1, `busy week prints on one page (got ${pages2}, scale ${fit2[0]}, height ${fit2[1]}px at ${fit2[2]}px)`);
   fs.writeFileSync(path.join(OUT, 'print-busy.pdf'), pdf2);
+
+  // 8. Phone with the edit link: hold, then drag with a finger; + Goal is there.
+  const ph = await page(browser, { viewport: { width: 390, height: 844 }, key: 'testkey123', mobile: true });
+  await ph.p.waitForFunction(() => document.querySelectorAll('.day').length === 7 && document.querySelector('.it.dr'), null, { timeout: 15000 });
+  check(await ph.p.locator('.addgoal').isVisible(), 'phone with the edit link: + Goal is there');
+  check(await ph.p.locator('.add').first().isVisible(), 'phone with the edit link: + Add is there');
+  check(await ph.p.locator('.goal.rec .box').first().isHidden() && /of 5 done/.test(await ph.p.locator('.goal.rec', { hasText: 'Vision therapy' }).innerText()), 'phone: every-week goals show "x of 5 done", no day boxes');
+  check(await ph.p.locator('.goal.one .box').first().isVisible(), 'phone: this week\'s own goals keep their day boxes');
+  const cdp = await ph.context.newCDPSession(ph.p);
+  const touch = async (type, pt) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pt ? [{ x: pt.x, y: pt.y }] : [] });
+  const vt = ph.p.locator('.day[data-date="2026-12-14"] .it.dr', { hasText: 'Vision therapy' });
+  await vt.scrollIntoViewIfNeeded();
+  const vb = await vt.boundingBox(), med2 = await ph.p.locator('.day[data-date="2026-12-14"] .it', { hasText: 'Take medicine' }).boundingBox();
+  const before = itemRow('ada-2026-12-14-vt')[3];
+  const from = { x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 };
+  await touch('touchStart', from);
+  await ph.p.waitForTimeout(450); // hold
+  const toY = med2.y + 2;
+  for (let i = 1; i <= 10; i++) { await touch('touchMove', { x: from.x, y: from.y + (toY - from.y) * i / 10 }); await ph.p.waitForTimeout(16); }
+  const dragging = await ph.p.evaluate(() => document.documentElement.classList.contains('dragging'));
+  await touch('touchEnd');
+  check(dragging, 'phone: holding an item picks it up');
+  await ph.p.waitForFunction(() => !/Saving/.test(document.getElementById('status').textContent), null, { timeout: 10000 }).catch(() => {});
+  await ph.p.waitForTimeout(500);
+  const after = itemRow('ada-2026-12-14-vt')[3];
+  check(after !== before && /:(00|15|30|45)$/.test(after), `phone: a finger drag moves it (${before} to ${after})`);
+  // A quick swipe still scrolls the page.
+  const y0 = await ph.p.evaluate(() => scrollY);
+  const sw = await ph.p.locator('.day[data-date="2026-12-15"] .it.dr').first().boundingBox();
+  await touch('touchStart', { x: sw.x + 40, y: sw.y + 10 });
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', { x: sw.x + 40, y: sw.y + 10 - i * 25 }); await ph.p.waitForTimeout(16); }
+  await touch('touchEnd');
+  await ph.p.waitForTimeout(300);
+  check(await ph.p.evaluate(() => scrollY) !== y0 && !(await ph.p.evaluate(() => document.documentElement.classList.contains('dragging'))), 'phone: a quick swipe scrolls, it does not drag');
+  await ph.p.screenshot({ path: path.join(OUT, 'phone-edit.png'), fullPage: true });
+  check(!ph.errors.length, 'no page errors (phone, edit link)' + (ph.errors.length ? ': ' + ph.errors.join(' | ') : ''));
 } finally {
   await browser.close();
   server.close();

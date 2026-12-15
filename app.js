@@ -300,17 +300,20 @@ function renderTrack(kid, canEdit) {
   const mine = S.items.filter(r => r.kid === S.kid && r.source !== 'hidden');
   const goals = [];
   const box = (r, label) => h('span', { class: 'box' + (r.done ? ' on' : ''), title: r.title, text: r.done ? '✓ ' + label : label });
+  const done = rows => h('span', { class: 'prog', text: `${rows.filter(r => r.done).length} of ${rows.length} done` });
+  // Every-week goals (writing, vision therapy, goals from Settings) show day boxes on a
+  // computer and on paper; a phone shows "1 of 5 done" instead, so nothing wraps.
+  const goal = (cls, name, rows, summary, extra) => h('div', { class: 'goal ' + cls }, name,
+    h('span', { class: 'boxes' }, rows.map(r => box(r, weekday(r.date)))), done(rows), summary ? h('span', { class: 'sum', text: summary }) : null, extra || null);
   const writing = mine.filter(r => r.kind === 'writing').sort(byWhen);
-  if (+kid.writing_min_week > 0 || writing.length)
-    goals.push(h('div', { class: 'goal' }, '✏️ Writing', writing.map(r => box(r, weekday(r.date))), h('span', { text: `= ${kid.writing_min_week || '?'} min` })));
+  if (+kid.writing_min_week > 0 || writing.length) goals.push(goal('rec', '✏️ Writing', writing, `${kid.writing_min_week || '?'} min`));
   const vt = mine.filter(r => r.kind === 'vt').sort(byWhen);
-  if (+kid.vt_days_week > 0 || vt.length)
-    goals.push(h('div', { class: 'goal' }, '👀 Vision therapy', vt.map(r => box(r, weekday(r.date))), h('span', { text: `${kid.vt_days_week || vt.length} days` })));
+  if (+kid.vt_days_week > 0 || vt.length) goals.push(goal('rec', '👀 Vision therapy', vt, `${kid.vt_days_week || vt.length} days`));
   for (const g of mine.filter(r => r.kind === 'goaldef').sort(byWhen)) {
-    goals.push(h('div', { class: 'goal' },
-      h('button', { class: 'gname', onclick: () => canEdit && openGoal(g), title: canEdit ? 'Change this goal' : '' }, h('span', { class: 'em', text: g.emoji }), g.title),
-      goalItems(g.id).filter(r => r.source !== 'hidden').sort(byWhen).map(r => box(r, weekday(r.date))),
-      g.note ? h('span', { text: g.note }) : null));
+    const custom = g.source === 'custom';
+    const name = h('button', { class: 'gname', onclick: () => canEdit && openGoal(g), title: canEdit ? 'Change this goal' : '', disabled: !canEdit }, h('span', { class: 'em', text: g.emoji }), g.title);
+    const x = canEdit && custom ? h('button', { class: 'gx', 'aria-label': `Remove the goal ${g.title}`, title: 'Remove this goal', onclick: () => removeGoal(g) }, '×') : null;
+    goals.push(goal(custom ? 'one' : 'rec', name, goalItems(g.id).filter(r => r.source !== 'hidden').sort(byWhen), g.note, x));
   }
   if (canEdit) goals.push(h('button', { class: 'add addgoal', onclick: () => openGoal(null) }, '+ Goal'));
   $('track').hidden = !goals.length;
@@ -402,13 +405,18 @@ function wireGoals() {
   $('gdMin').replaceChildren(...[10, 15, 20, 30, 45, 60].map(n => h('option', { value: n, text: `${n} minutes` })));
   $('gdForm').addEventListener('submit', e => { e.preventDefault(); saveGoal(); });
   $('gdCancel').onclick = () => $('gd').close();
-  $('gdDel').onclick = () => {
-    const g = GD.goal, all = [g, ...goalItems(g.id)];
-    $('gd').close();
-    // Rows Refresh would rebuild (from Settings) are hidden; the rest are deleted.
-    const keep = r => r.source === 'auto' || r.source === 'edited';
-    commit(all.filter(keep).map(r => ({ ...r, source: 'hidden' })), all.filter(r => !keep(r)).map(r => r.id));
-  };
+  $('gdDel').onclick = () => { const g = GD.goal; $('gd').close(); dropGoal(g); };
+}
+
+// Remove a goal and every time it is planned this week. Rows Refresh would
+// rebuild (a goal from Settings) are hidden for this week; the rest are deleted.
+function dropGoal(g) {
+  const all = [g, ...goalItems(g.id)], keep = r => r.source === 'auto' || r.source === 'edited';
+  commit(all.filter(keep).map(r => ({ ...r, source: 'hidden' })), all.filter(r => !keep(r)).map(r => r.id));
+}
+function removeGoal(g) {
+  const n = goalItems(g.id).length;
+  if (confirm(`Remove the goal "${g.title}"${n ? ` and its ${n === 1 ? 'time' : n + ' times'} this week` : ''}?`)) dropGoal(g);
 }
 
 // The icon job: after a goal is saved with its capybara, look its words up
