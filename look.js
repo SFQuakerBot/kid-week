@@ -163,7 +163,7 @@ const ICONS = {
   fog: () => cloud('translate(1 -6) scale(.95 .9)') + '<g stroke="#8A9BB5" stroke-width="2.4" stroke-linecap="round"><line x1="8" y1="30" x2="32" y2="30"/><line x1="11" y1="35" x2="29" y2="35"/></g>',
   drizzle: () => cloud(UP) + drop(14, 24.5, 3) + drop(25, 27, 3) + puddle(10),
   rain: () => cloud(UP) + drop(11, 24, 3.8) + drop(20, 28, 3.8) + drop(29, 24, 3.8) + puddle(),
-  showers: () => sun(29, 8, 5.5) + cloud(UP) + drop(13, 24.5, 3.6) + drop(23, 28, 3.6) + puddle(11),
+  showers: () => sun(27.5, 9, 5) + cloud(UP) + drop(13, 24.5, 3.6) + drop(23, 28, 3.6) + puddle(11),
   snow: () => cloud(UP) + flake(12, 24) + flake(20, 30) + flake(28, 24) + '<ellipse cx="20" cy="37" rx="13" ry="2.4" fill="#fff" stroke="#9DB8DE" stroke-width="1.2"/>',
   storm: () => cloud(UP, '#B9C3D2', '#5E6E86') + '<path d="M21 18l-5 9h4.5l-2.5 8 8-11h-4.8l2.8-6z" fill="#FFC531" stroke="#D98A00" stroke-width="1.2" stroke-linejoin="round"/>' + drop(10, 26, 2.6) + drop(30, 26, 2.6),
 };
