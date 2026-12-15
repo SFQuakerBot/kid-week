@@ -4,6 +4,8 @@
  * Runs as the person who deploys it, so it can read their Google Calendars.
  * It only reads the calendars named in the Sheet's Settings tab, returns
  * event titles and times, and saves the page's edits to the Items tab.
+ * From a parent's own calendar (parent_calendars) it returns only events that
+ * name a kid in the title or have her as a guest; nothing else leaves Google.
  * Reading the week needs nothing; reading calendars and saving need the edit
  * key, which setup() makes and keeps in this script's properties.
  *
@@ -13,7 +15,7 @@
 
 var SHEET_ID = '1QnNm7UCMIQXy8pQeR_YxDp1S6JupIgcsfD369ONt-GQ';
 var PAGE_URL = 'https://sfquakerbot.github.io/kid-week/';
-var VERSION = 1;
+var VERSION = 2;
 var COLS = ['id', 'kid', 'date', 'time', 'end', 'emoji', 'title', 'kind', 'color', 'source', 'done', 'note', 'updated'];
 
 function doGet(e) { return handle_((e && e.parameter) || {}); }
@@ -67,10 +69,12 @@ function tab_(name, header) {
 }
 
 // ---- Settings: which calendars to read ----
-// A value with an @ is a calendar id; anything else is the calendar's name as
-// it shows in Google Calendar, looked up here so no address sits in the Sheet.
+// A value with an @ is a calendar id; "primary" is the calendar of the account
+// this script runs as; anything else is the calendar's name as it shows in
+// Google Calendar, looked up here so no address sits in the Sheet.
 function calendarId_(value, list) {
   if (value.indexOf('@') > 0) return value;
+  if (value.toLowerCase() === 'primary') return 'primary';
   var want = value.toLowerCase();
   for (var i = 0; i < list.length; i++) {
     var c = list[i];
@@ -89,22 +93,76 @@ function calendarList_() {
   return out;
 }
 
-function calendars_() {
-  var sh = tab_('Settings', ['kid', 'key', 'value', 'note']);
-  var vals = sh.getDataRange().getDisplayValues(), cals = [];
+function settingsRows_() {
+  var vals = tab_('Settings', ['kid', 'key', 'value', 'note']).getDataRange().getDisplayValues(), out = [];
   for (var i = 1; i < vals.length; i++) {
-    var kid = String(vals[i][0]).trim(), key = String(vals[i][1]).trim(), value = String(vals[i][2]).trim();
-    if (!value) continue;
-    if (kid === '*' && key === 'caretaker_calendar') cals.push({ cal: 'caretaker', name: value });
-    else if (kid === '*' && key === 'family_calendar') cals.push({ cal: 'family', name: value });
-    else if (kid && kid !== '*' && key === 'calendar') cals.push({ cal: kid, name: value });
+    out.push({ kid: String(vals[i][0]).trim(), key: String(vals[i][1]).trim(), value: String(vals[i][2]).trim() });
   }
+  return out;
+}
+
+function calendars_(rows) {
+  var cals = [];
+  (rows || settingsRows_()).forEach(function (r) {
+    if (!r.value) return;
+    if (r.kid === '*' && r.key === 'caretaker_calendar') cals.push({ cal: 'caretaker', name: r.value });
+    else if (r.kid === '*' && r.key === 'family_calendar') cals.push({ cal: 'family', name: r.value });
+    else if (r.kid === '*' && r.key === 'parent_calendars') {
+      r.value.split(';').forEach(function (v) { if (v.trim()) cals.push({ cal: 'parent', name: v.trim() }); });
+    }
+    else if (r.kid && r.kid !== '*' && r.key === 'calendar') cals.push({ cal: r.kid, name: r.value });
+  });
   var list = null;
   cals.forEach(function (c) {
-    if (c.name.indexOf('@') < 0 && !list) list = calendarList_();
+    if (c.name.indexOf('@') < 0 && c.name.toLowerCase() !== 'primary' && !list) list = calendarList_();
     c.id = calendarId_(c.name, list || []);
   });
   return cals;
+}
+
+// "Ada|Addie|3rd grade" -> a whole-word, any-case pattern (the words are plain text).
+function wordsRe_(words) {
+  var parts = String(words || '').split('|').map(function (w) { return w.trim().replace(/[.*+?^${}()[\]\\]/g, '\\$&'); })
+    .filter(function (w) { return w; });
+  return parts.length ? new RegExp('(^|[^a-z0-9])(' + parts.join('|') + ')(?![a-z0-9])', 'i') : null;
+}
+
+// Gmail ignores dots and +tags, so a.b+x@gmail.com is ab@gmail.com.
+function sameAddress_(a, b) {
+  var norm = function (x) {
+    var m = /^([^@+]+)(?:\+[^@]*)?@(.+)$/.exec(String(x || '').toLowerCase());
+    if (!m) return String(x || '').toLowerCase();
+    var dom = m[2] === 'googlemail.com' ? 'gmail.com' : m[2];
+    return (dom === 'gmail.com' ? m[1].replace(/\./g, '') : m[1]) + '@' + dom;
+  };
+  return !!a && !!b && norm(a) === norm(b);
+}
+
+// Which kids does an event on a parent's calendar belong to? Her match words
+// (or her name) in the title, a both-kids word, or her calendar as a guest.
+function kidMatchers_(rows, cals) {
+  var kids = {}, both = null;
+  rows.forEach(function (r) {
+    if (r.kid === '*' && r.key === 'both_match') both = wordsRe_(r.value);
+    if (!r.kid || r.kid === '*') return;
+    var k = kids[r.kid] || (kids[r.kid] = { id: r.kid, words: '', name: '' });
+    if (r.key === 'match') k.words = r.value;
+    if (r.key === 'name') k.name = r.value;
+  });
+  var out = [];
+  Object.keys(kids).forEach(function (id) {
+    var k = kids[id], cal = null;
+    cals.forEach(function (c) { if (c.cal === id && c.id) cal = c.id; });
+    out.push({ id: id, re: wordsRe_(k.words || k.name), address: cal });
+  });
+  return function (e) {
+    var title = e.summary || '', hit = [];
+    out.forEach(function (k) {
+      var guest = (e.attendees || []).some(function (a) { return sameAddress_(a.email, k.address); });
+      if ((k.re && k.re.test(title)) || (both && both.test(title)) || guest) hit.push(k.id);
+    });
+    return hit;
+  };
 }
 
 // ---- Calendar events (titles and times only) ----
@@ -114,8 +172,9 @@ function events_(from, to) {
   var tMin = Utilities.parseDate(from, tz, 'yyyy-MM-dd');
   var tMax = new Date(Utilities.parseDate(to, tz, 'yyyy-MM-dd').getTime() + 86400000);
   if (tMax - tMin > 40 * 86400000) return { ok: false, error: 'range too long' };
-  var events = [], warnings = [];
-  calendars_().forEach(function (c) {
+  var events = [], warnings = [], rows = settingsRows_(), cals = calendars_(rows);
+  var kidsOf = kidMatchers_(rows, cals);
+  cals.forEach(function (c) {
     if (!c.id) { warnings.push({ cal: c.cal, error: 'no calendar named "' + c.name + '"' }); return; }
     try {
       var pageToken, guard = 0;
@@ -123,15 +182,20 @@ function events_(from, to) {
         var res = Calendar.Events.list(c.id, {
           timeMin: tMin.toISOString(), timeMax: tMax.toISOString(), singleEvents: true, orderBy: 'startTime',
           maxResults: 250, pageToken: pageToken,
-          fields: 'timeZone,nextPageToken,items(status,summary,start,end)',
+          fields: 'timeZone,nextPageToken,items(status,summary,start,end,iCalUID' + (c.cal === 'parent' ? ',attendees(email)' : '') + ')',
         });
         (res.items || []).forEach(function (e) {
           if (e.status === 'cancelled') return;
-          events.push({
-            cal: c.cal, title: e.summary || '',
+          var ev = {
+            cal: c.cal, title: e.summary || '', uid: e.iCalUID || '',
             start: e.start.dateTime || e.start.date, end: e.end.dateTime || e.end.date,
             allDay: !e.start.dateTime, tz: e.start.timeZone || res.timeZone || tz,
-          });
+          };
+          if (c.cal === 'parent') {
+            ev.kids = kidsOf(e);
+            if (!ev.kids.length) return;
+          }
+          events.push(ev);
         });
         pageToken = res.nextPageToken;
       } while (pageToken && ++guard < 10);
@@ -139,7 +203,7 @@ function events_(from, to) {
       warnings.push({ cal: c.cal, error: String((err && err.message) || err) });
     }
   });
-  return { ok: true, events: events, warnings: warnings };
+  return { ok: true, version: VERSION, events: events, warnings: warnings };
 }
 
 // ---- Items ----

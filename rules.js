@@ -107,6 +107,26 @@ export function normEvents(events, defaultTz) {
   return out;
 }
 
+// Events from a parent's calendar arrive tagged with the kids they name
+// ({cal: 'parent', kids: [...]}). Each becomes that kid's own event, unless the
+// same event is already on her calendar or the family one (a flight she is
+// invited to shows on both).
+export function expandShared(events) {
+  // Same event = same calendar UID, or same title and start.
+  const keys = (e, who) => [who + '|' + e.title + '|' + e.start].concat(e.uid ? [who + '|' + e.uid] : []);
+  const seen = new Set(events.filter(e => e.cal !== 'parent').flatMap(e => keys(e, e.cal)));
+  const out = [];
+  for (const e of events) {
+    if (e.cal !== 'parent') { out.push(e); continue; }
+    for (const kid of e.kids || []) {
+      if ([...keys(e, kid), ...keys(e, 'family')].some(x => seen.has(x))) continue;
+      keys(e, kid).forEach(x => seen.add(x));
+      out.push({ ...e, cal: kid, via: 'parent' });
+    }
+  }
+  return out;
+}
+
 // "B - Swim" -> "Swim", "Ada Ski School" -> "Ski School"
 export function cleanTitle(title, kids) {
   let t = String(title || '').trim();
@@ -128,7 +148,7 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
   const g = settings.global, kids = settings.kids;
   const tz = g.timezone || 'America/Los_Angeles';
   const dates = weekDates(monday);
-  const ev = normEvents(events, tz);
+  const ev = normEvents(expandShared(events || []), tz);
   const pickupAfter = num(g.pickup_after_min, 30), travel = num(g.travel_min, 30);
   const pickupWord = (g.pickup_title || 'pickup').toLowerCase();
   const kidIds = new Set(kids.map(k => k.id));

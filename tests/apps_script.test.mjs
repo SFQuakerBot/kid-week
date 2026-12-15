@@ -38,7 +38,7 @@ function fakeGoogle({ settings, calendars }) {
     },
     Calendar: {
       Events: { list: (id, opts) => { calls.push({ id, opts }); if (!calendars[id]) throw new Error('Not Found'); return calendars[id]; } },
-      CalendarList: { list: () => ({ items: [{ id: 'care@example.com', summary: 'Caretaker Calendar' }, { id: 'ada@example.com', summary: 'Mine', summaryOverride: 'Ada Calendar' }] }) },
+      CalendarList: { list: () => ({ items: [{ id: 'care@example.com', summary: 'Caretaker Calendar' }, { id: 'ada.b@gmail.com', summary: 'Mine', summaryOverride: 'Ada Calendar' }, { id: 'bo@example.com', summary: 'Bo Calendar' }, { id: 'pat@example.com', summary: 'Pat (Personal)' }] }) },
     },
     Logger: { log: () => {} },
   };
@@ -54,7 +54,7 @@ const CALS = {
     { status: 'confirmed', summary: 'Pickup', start: { dateTime: '2026-12-14T15:30:00-08:00' }, end: { dateTime: '2026-12-14T20:00:00-08:00' } },
     { status: 'cancelled', summary: 'Old', start: { dateTime: '2026-12-15T15:30:00-08:00' }, end: { dateTime: '2026-12-15T16:00:00-08:00' } },
   ] },
-  'ada@example.com': { timeZone: 'America/Los_Angeles', items: [
+  'ada.b@gmail.com': { timeZone: 'America/Los_Angeles', items: [
     { status: 'confirmed', summary: 'Ski', start: { dateTime: '2026-12-22T08:30:00-08:00', timeZone: 'America/Denver' }, end: { dateTime: '2026-12-22T14:30:00-08:00' } },
     { status: 'confirmed', summary: 'Trip', start: { date: '2026-12-19' }, end: { date: '2026-12-21' } },
   ] },
@@ -81,7 +81,7 @@ test('events: only the Settings calendars, cancelled dropped, all-day kept, fail
   assert.equal(r.events[2].allDay, true);
   assert.deepEqual(r.warnings.map(w => w.cal), ['bo', 'cy'], 'unknown address and unknown name both reported');
   assert.match(r.warnings[1].error, /no calendar named/);
-  assert.deepEqual([...new Set(g.calls.map(c => c.id))].sort(), ['ada@example.com', 'care@example.com', 'missing@example.com']);
+  assert.deepEqual([...new Set(g.calls.map(c => c.id))].sort(), ['ada.b@gmail.com', 'care@example.com', 'missing@example.com']);
   assert.equal(g.post({ a: 'events', k, from: '2026-01-01', to: '2026-12-31' }).error, 'range too long');
 });
 
@@ -112,4 +112,47 @@ test('save upserts and deletes; replaceAuto keeps edits, removals and custom row
   g.post({ a: 'replaceAuto', k, kids: ['ada'], ...w, rows: [] });
   assert.equal(g.post({ a: 'read', from: '2027-01-04', to: '2027-01-10' }).items.length, 1);
   assert.ok(g.post({ a: 'save', k, upserts: [{ id: 'x', kid: 'ada', date: 'nope' }] }).error);
+});
+
+test("a parent's calendar: only events naming a kid, or with her as a guest, leave Google", () => {
+  const settings = [
+    ['ada', 'name', 'Ada', ''], ['ada', 'calendar', 'Ada Calendar', ''], ['ada', 'match', 'Ada|Addie|3rd grade', ''],
+    ['bo', 'name', 'Bo', ''], ['bo', 'calendar', 'Bo Calendar', ''],
+    ['*', 'both_match', 'girls|kids', ''], ['*', 'parent_calendars', 'Pat (Personal); primary', ''],
+  ];
+  const at = (summary, extra = {}) => ({ status: 'confirmed', summary, iCalUID: summary + '@x', start: { dateTime: '2026-12-15T12:00:00-08:00' }, end: { dateTime: '2026-12-15T13:00:00-08:00' }, ...extra });
+  const cals = {
+    'pat@example.com': { timeZone: 'America/Los_Angeles', items: [
+      at('Tax meeting with the CPA'),
+      at('3rd grade ice skating'),
+      at("Addie's dentist"),
+      at('Lunch (Bo present)'),
+      at('Kids haircut'),
+      at('Board call', { attendees: [{ email: 'someone@example.com' }] }),
+      at('Flight 1604', { attendees: [{ email: 'adab+trips@gmail.com' }, { email: 'pat@example.com' }] }),
+      at('Bob Smith call'),
+      at('Adam lunch'),
+      at('Old', { status: 'cancelled' }),
+    ] },
+    primary: { timeZone: 'America/Los_Angeles', items: [at('Workout')] },
+    'ada.b@gmail.com': { timeZone: 'America/Los_Angeles', items: [] },
+    'bo@example.com': { timeZone: 'America/Los_Angeles', items: [] },
+  };
+  const g = fakeGoogle({ settings, calendars: cals });
+  g.ctx.setup(); const k = g.props.EDIT_KEY;
+  const r = g.post({ a: 'events', k, from: '2026-12-14', to: '2026-12-20' });
+  assert.equal(r.ok, true);
+  assert.equal(r.version, 2);
+  assert.deepEqual(r.warnings, []);
+  const got = r.events.filter(e => e.cal === 'parent').map(e => e.title + ' -> ' + e.kids.join(','));
+  assert.deepEqual(got, [
+    '3rd grade ice skating -> ada', "Addie's dentist -> ada", 'Lunch (Bo present) -> bo',
+    'Kids haircut -> ada,bo', 'Flight 1604 -> ada',
+  ]);
+  assert.ok(!JSON.stringify(r).includes('Tax'), "the parent's other events never leave");
+  assert.ok(!JSON.stringify(r).includes('attendees') && !JSON.stringify(r).includes('example.com'), 'no guest lists or addresses');
+  assert.equal(r.events.find(e => e.title === 'Flight 1604').uid, 'Flight 1604@x');
+  const asked = g.calls.find(c => c.id === 'pat@example.com' && c.opts.singleEvents).opts.fields;
+  assert.match(asked, /attendees\(email\)/);
+  assert.doesNotMatch(g.calls.find(c => c.id === 'bo@example.com' && c.opts.singleEvents).opts.fields, /attendees/, "guest lists are read only on a parent's calendar");
 });

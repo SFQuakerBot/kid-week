@@ -163,8 +163,12 @@ async function refresh(first) {
     const res = await api('replaceAuto', { kids: S.settings.kids.map(k => k.id), rows, upserts: touchUps, ...range() });
     S.items = res.items;
     render();
-    const warn = (ev.warnings || []).map(w => w.cal).join(', ');
-    status(warn ? `Updated, but could not read: ${warn}` : 'Updated from the calendars ✓', !!warn);
+    const calName = c => c === 'parent' ? 'your own calendar' : (S.settings.kids.find(k => k.id === c) || {}).name || c;
+    let warn = (ev.warnings || []).map(w => calName(w.cal)).join(', ');
+    if (warn) warn = `Updated, but could not read: ${warn}`;
+    // A Google script older than version 2 ignores parent_calendars.
+    else if (S.settings.global.parent_calendars && !(ev.version >= 2)) warn = 'Updated, but your own calendar is not read yet: update the Google script (README, step "Updating the script")';
+    status(warn || 'Updated from the calendars ✓', !!warn);
     toast(first ? 'Week filled in' : 'Updated');
   } catch (e) { status('Refresh failed: ' + e.message, true); }
   finally { busy(false); }

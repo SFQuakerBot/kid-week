@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap } from '../rules.js';
+import { buildWeek, readSettings, mergeAuto, mondayOf, fmtTime, cleanTitle, dayMap, expandShared } from '../rules.js';
 import { dress, emojiFor } from '../look.js';
 import { SETTINGS, EVENTS, SCHOOL } from './fixtures.mjs';
 
@@ -122,4 +122,31 @@ test('fun emoji from words', () => {
   assert.equal(emojiFor({ title: 'Grandma call', kind: 'custom' }), '👵');
   assert.equal(emojiFor({ title: 'Carpool', kind: 'after' }), '🚗');
   assert.ok(emojiFor({ title: 'zzqx', kind: 'custom' }).length > 0);
+});
+
+test("a parent's calendar: tagged events join that kid's week, no duplicates", () => {
+  const p = (title, start, end, kids, uid = '') => ({ cal: 'parent', title, start, end, tz: 'America/Los_Angeles', allDay: false, kids, uid });
+  const shared = [
+    ...EVENTS.map(e => e.title === 'Flight SFO - DEN' ? { ...e, uid: 'flight-1' } : e),
+    p('3rd grade ice skating', '2026-12-18T15:00:00-08:00', '2026-12-18T17:00:00-08:00', ['ada']),
+    p('Lunch with Grandpa (Bo)', '2026-12-15T12:00:00-08:00', '2026-12-15T14:00:00-08:00', ['bo']),
+    p('Flight SFO - DEN', '2026-12-20T10:50:00-08:00', '2026-12-20T13:37:00-08:00', ['ada', 'bo'], 'flight-1'),
+    p('Girls haircut', '2026-12-19T10:00:00-08:00', '2026-12-19T11:00:00-08:00', ['ada', 'bo']),
+  ];
+  assert.deepEqual(expandShared(shared).filter(e => e.via).map(e => e.cal + ':' + e.title), [
+    'ada:3rd grade ice skating', 'bo:Lunch with Grandpa (Bo)', 'bo:Flight SFO - DEN', 'ada:Girls haircut', 'bo:Girls haircut',
+  ], "Ada's flight is already on her calendar; Bo's is not");
+  const W = buildWeek({ settings, events: shared, schoolDates: SCHOOL, monday: '2026-12-14' }).map(dress);
+  const skate = get(W, 'ada', '2026-12-18', 'appt').find(r => /skating/.test(r.title));
+  assert.equal(skate.time, '15:00');
+  assert.equal(skate.emoji, '⛸️');
+  const home = one(W, 'ada', '2026-12-18', 'home');
+  assert.equal(home.time, '17:30');
+  assert.equal(home.note, 'after 3rd grade ice skating');
+  assert.equal(get(W, 'bo', '2026-12-15', 'appt').length, 1);
+  assert.ok(!get(W, 'ada', '2026-12-15', 'appt').some(r => /Lunch/.test(r.title)), 'only on the kid it names');
+  assert.equal(get(W, 'ada', '2026-12-20', 'appt').length, 1, 'one flight, not two');
+  assert.equal(get(W, 'bo', '2026-12-20', 'appt').length, 1);
+  assert.equal(get(W, 'ada', '2026-12-19', 'appt').length, 1);
+  assert.equal(get(W, 'bo', '2026-12-19', 'appt').length, 1);
 });

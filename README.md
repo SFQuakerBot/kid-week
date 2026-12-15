@@ -11,6 +11,7 @@ A weekly schedule page for kids. It shows each day's routines and after-school p
 - **Every day:** wake-up and morning tasks, then bedtime and evening tasks. On school days it also shows when school is out (from the school calendar), ED or Carpool, pickup time, and home time.
   - **Pickup** is the caretaker calendar's "Pickup" event start + 30 min.
   - **Home** is pickup + 30 min. If a kid has an appointment that afternoon, home is the appointment's end + 30 min instead.
+  - **Appointments** come from each kid's calendar, the family calendar, and a parent's own calendar (only the events that name her).
   - **ED or Carpool:** Carpool when pickup is at dismissal, ED when it's later. With no pickup event, it uses the dismissal-form default from Settings.
 - **Badges** (Share day, PE day) on the school days Settings names.
 - **Vision therapy** on N of 7 days. An appointment on the kid's calendar counts as one; the rest go on the least busy days.
@@ -38,7 +39,9 @@ Anyone with the page link can view and print. Only devices that opened the **edi
    3. Copy the **Web app URL** (it ends in `/exec`) into the Settings tab as `* | backend_url`.
 5. **Run → `setup`:** the Execution log lists each calendar as OK or not, and prints the **edit link**. Open it on each device that should edit. To cut every device off, run `newKey`, then `setup` again.
 
-If Code.gs changes later: paste the new version, then go to **Deploy → Manage deployments**, click the pencil, set **Version: New version**, and **Deploy**. The URL stays the same.
+### Updating the script
+
+When `Code.gs` changes, paste the new version over the old one and save. Then go to **Deploy → Manage deployments**, click the pencil, set **Version: New version**, and click **Deploy**. The URL and the edit link stay the same. The page says so on Refresh if the script is older than the page expects.
 
 ## Settings tab
 
@@ -48,6 +51,8 @@ One row per value: `kid | key | value | note`. A kid of `*` means everyone. Blan
 |---|---|---|---|
 | `caretaker_calendar` | `*` | `Caretaker Calendar` | Calendar whose "Pickup" events set pickup. A name as shown in Google Calendar, or an address |
 | `family_calendar` | `*` | `Family` | Its timed events show on every kid's week |
+| `parent_calendars` | `*` | `Pat (Personal)` | A parent's own calendars, separated by `;` (`primary` = the script owner's). Only events that name a kid in the title, or have her calendar as a guest, are read; the rest never leave Google |
+| `both_match` | `*` | `girls\|kids` | Words in a parent-calendar title that put the event on every kid's week |
 | `pickup_title` | `*` | `Pickup` | Word that marks the pickup event |
 | `pickup_after_min`, `travel_min` | `*` | `30` | Minutes from the event's start to pickup; minutes from pickup to home |
 | `early:YYYY-MM-DD` | `*` | `11:30` | Early-dismissal time on that date |
@@ -55,6 +60,7 @@ One row per value: `kid | key | value | note`. A kid of `*` means everyone. Blan
 | `backend_url` | `*` | `https://script.google.com/…/exec` | The script's web app URL |
 | `name`, `order`, `color` | kid | `Ada`, `1`, `#2D6FD1` | Tab label, tab order, page colour |
 | `calendar` | kid | `Ada Calendar` | The kid's own calendar: appointments, trips |
+| `match` | kid | `Ada\|Addie\|3rd grade` | Words in a parent-calendar title that mean this kid (whole words, any case; default: her name) |
 | `dismissal`, `dismissal_wed` | kid | `15:00`, `14:00` | School-out times |
 | `after_school` | kid | `Mon=ED; Fri=Carpool` | Dismissal-form default per weekday (`With <sibling>` works too) |
 | `badges` | kid | `Mon=Share day; Thu=PE day` | Chips on school days |
