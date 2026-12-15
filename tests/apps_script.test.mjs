@@ -116,8 +116,8 @@ test('save upserts and deletes; replaceAuto keeps edits, removals and custom row
 
 test("a parent's calendar: only events naming a kid, or with her as a guest, leave Google", () => {
   const settings = [
-    ['ada', 'name', 'Ada', ''], ['ada', 'calendar', 'Ada Calendar', ''], ['ada', 'match', 'Ada|Addie|3rd grade', ''],
-    ['bo', 'name', 'Bo', ''], ['bo', 'calendar', 'Bo Calendar', ''],
+    ['ada', 'name', 'Ada', ''], ['ada', 'calendar', 'Ada Calendar', ''], ['ada', 'match', 'Ada|Addie|3rd grade|A -', ''],
+    ['bo', 'name', 'Bo', ''], ['bo', 'calendar', 'Bo Calendar', ''], ['bo', 'match', 'Bo|B-', ''],
     ['*', 'both_match', 'girls|kids', ''], ['*', 'parent_calendars', 'Pat (Personal); primary', ''],
   ];
   const at = (summary, extra = {}) => ({ status: 'confirmed', summary, iCalUID: summary + '@x', start: { dateTime: '2026-12-15T12:00:00-08:00' }, end: { dateTime: '2026-12-15T13:00:00-08:00' }, ...extra });
@@ -132,6 +132,10 @@ test("a parent's calendar: only events naming a kid, or with her as a guest, lea
       at('Flight 1604', { attendees: [{ email: 'adab+trips@gmail.com' }, { email: 'pat@example.com' }] }),
       at('Bob Smith call'),
       at('Adam lunch'),
+      at('A- dentist'),
+      at('B - Swim'),
+      at('Take a walk - with the dog'),
+      at('Plan B - review'),
       at('Old', { status: 'cancelled' }),
     ] },
     primary: { timeZone: 'America/Los_Angeles', items: [at('Workout')] },
@@ -147,8 +151,8 @@ test("a parent's calendar: only events naming a kid, or with her as a guest, lea
   const got = r.events.filter(e => e.cal === 'parent').map(e => e.title + ' -> ' + e.kids.join(','));
   assert.deepEqual(got, [
     '3rd grade ice skating -> ada', "Addie's dentist -> ada", 'Lunch (Bo present) -> bo',
-    'Kids haircut -> ada,bo', 'Flight 1604 -> ada',
-  ]);
+    'Kids haircut -> ada,bo', 'Flight 1604 -> ada', 'A- dentist -> ada', 'B - Swim -> bo',
+  ], 'short forms count only at the start of a title');
   assert.ok(!JSON.stringify(r).includes('Tax'), "the parent's other events never leave");
   assert.ok(!JSON.stringify(r).includes('attendees') && !JSON.stringify(r).includes('example.com'), 'no guest lists or addresses');
   assert.equal(r.events.find(e => e.title === 'Flight 1604').uid, 'Flight 1604@x');

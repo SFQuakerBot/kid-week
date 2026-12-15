@@ -174,7 +174,8 @@ async function refresh(first) {
       api('read', range()),
       loadSchool(),
     ]);
-    const autos = buildWeek({ settings: S.settings, events: ev.events, schoolDates: school, monday: S.monday }).map(dress);
+    const hidden = saved.items.filter(r => r.source === 'hidden').map(r => r.id);
+    const autos = buildWeek({ settings: S.settings, events: ev.events, schoolDates: school, monday: S.monday, hidden }).map(dress);
     const rows = mergeAuto(saved.items, autos);
     const touchUps = saved.items.filter(r => r.source !== 'auto' && (!r.emoji || !r.color)).map(dress);
     const res = await api('replaceAuto', { kids: S.settings.kids.map(k => k.id), rows, upserts: touchUps, ...range() });

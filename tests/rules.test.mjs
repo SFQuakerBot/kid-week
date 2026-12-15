@@ -158,3 +158,15 @@ test('a flight shows departure and arrival each in its own local time', () => {
   assert.equal(f.time, '13:25');
   assert.equal(f.end, '15:19');
 });
+
+test('a removed appointment is left out: no item, no later home time, no vision-therapy day', () => {
+  const swim = 'bo-2026-12-16-appt-b-swim', eye = 'ada-2026-12-17-vtappt-ada-eye';
+  const W = buildWeek({ settings, events: EVENTS, schoolDates: SCHOOL, monday: '2026-12-14', hidden: [swim, eye] }).map(dress);
+  assert.ok(W1.some(r => r.id === swim) && W1.some(r => r.id === eye), 'ids match what the week builds');
+  assert.ok(!W.some(r => r.id === swim || r.id === eye));
+  const home = one(W, 'ada', '2026-12-16', 'home');
+  assert.equal(home.time, '15:45', "home 30 min after pickup, not after Bo's swim");
+  assert.equal(home.note, 'School');
+  assert.equal(one(W, 'ada', '2026-12-17', 'home').time, '17:00');
+  assert.equal(W.filter(r => r.kid === 'ada' && r.kind === 'vt').length, 5, 'still five vision-therapy days, one filled in instead');
+});

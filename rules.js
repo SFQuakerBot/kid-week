@@ -145,7 +145,9 @@ export function isVt(k, title) {
 function num(v, d) { const n = parseFloat(v); return Number.isFinite(n) ? n : d; }
 
 // The main entry: every kid's auto rows for the week starting `monday`.
-export function buildWeek({ settings, events, schoolDates, monday }) {
+// hidden: ids of rows someone removed on the page. A removed appointment is
+// left out completely: no item, no later home time, no vision-therapy day.
+export function buildWeek({ settings, events, schoolDates, monday, hidden }) {
   const g = settings.global, kids = settings.kids;
   const tz = g.timezone || 'America/Los_Angeles';
   const dates = weekDates(monday);
@@ -154,6 +156,10 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
   const pickupWord = (g.pickup_title || 'pickup').toLowerCase();
   const kidIds = new Set(kids.map(k => k.id));
   const nameOf = id => (kids.find(k => k.id === id) || {}).name || id;
+  const gone = new Set(hidden || []);
+  // The id an event's item gets on kid k's week (the same ids add() makes below).
+  const apptId = (k, e) => `${k.id}-${e.date}-${e.cal === k.id && isVt(k, e.title) ? 'vtappt-' : 'appt-'}${slug(e.title)}`;
+  const shown = (k, e) => !k || !gone.has(apptId(k, e));
 
   // School facts per kid per day (needed across siblings).
   const info = {};
@@ -177,7 +183,7 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
     });
     const defaults = dayMap(k.after_school), badges = dayMap(k.badges);
     const bedtime = toMin(k.bedtime) ?? 21 * 60;
-    const mine = d => ev.filter(e => e.date === d && (e.cal === k.id || e.cal === 'family') && !e.allDay);
+    const mine = d => ev.filter(e => e.date === d && (e.cal === k.id || e.cal === 'family') && !e.allDay && shown(k, e));
     const busy = {}, home = {};
 
     for (const d of dates) {
@@ -208,7 +214,7 @@ export function buildWeek({ settings, events, schoolDates, monday }) {
         // What she comes home after: school, or the afternoon's last appointment (hers or her sister's).
         let homeAt = pickup != null ? pickup + travel : null, why = 'School';
         if (homeAt != null) {
-          const later = ev.filter(e => e.date === d && !e.allDay && kidIds.has(e.cal) &&
+          const later = ev.filter(e => e.date === d && !e.allDay && kidIds.has(e.cal) && shown(kids.find(x => x.id === e.cal), e) &&
             e.startMin >= 12 * 60 && e.startMin < bedtime && e.endMin > pickup);
           for (const e of later) {
             if (e.endMin + travel > homeAt) {

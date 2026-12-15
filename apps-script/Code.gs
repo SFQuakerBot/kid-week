@@ -120,11 +120,20 @@ function calendars_(rows) {
   return cals;
 }
 
-// "Ada|Addie|3rd grade" -> a whole-word, any-case pattern (the words are plain text).
+// "Ada|Addie|3rd grade|A -" -> one any-case pattern: whole words anywhere in
+// the title, except a word ending in "-" (a short form like "A -" or "S-"),
+// which counts only at the start of the title ("A- dentist", "S - Swim").
 function wordsRe_(words) {
-  var parts = String(words || '').split('|').map(function (w) { return w.trim().replace(/[.*+?^${}()[\]\\]/g, '\\$&'); })
-    .filter(function (w) { return w; });
-  return parts.length ? new RegExp('(^|[^a-z0-9])(' + parts.join('|') + ')(?![a-z0-9])', 'i') : null;
+  var esc = function (x) { return x.replace(/[.*+?^${}()[\]\\]/g, '\\$&'); };
+  var alts = [];
+  String(words || '').split('|').forEach(function (w) {
+    w = w.trim();
+    if (!w) return;
+    var pre = /^(.*?)\s*-$/.exec(w);
+    if (pre && pre[1]) alts.push('^\\s*' + esc(pre[1]) + '\\s*-');
+    else alts.push('(?:^|[^a-z0-9])' + esc(w) + '(?![a-z0-9])');
+  });
+  return alts.length ? new RegExp(alts.join('|'), 'i') : null;
 }
 
 // Gmail ignores dots and +tags, so a.b+x@gmail.com is ab@gmail.com.

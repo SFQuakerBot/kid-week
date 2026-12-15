@@ -25,6 +25,7 @@ A weekly schedule page for kids. It shows each day's routines and after-school p
   - **Drag** a goal or task (writing, vision therapy, routines, added items, goals) to another day or time; it snaps to :00, :15, :30 or :45, skips school hours, and slots in among that day's items. Drag the little bar under it to change when it ends. Calendar appointments and the school box can't be dragged. On a touch screen, hold for a moment, then drag.
   - **+ Goal** (under the week) adds a goal for this week: what, how many times, how long. It goes on the least busy days right away with a 🦫, then the page looks the words up (its own word list, then `emoji-index.json`) and swaps in a matching icon. Tap the goal's name to change or delete it.
 - **Refresh** reads the calendars again and rebuilds the default rows. Edited, removed and added rows stay as they are.
+  - A **removed** calendar appointment stays removed and is left out entirely: it no longer moves home time or counts as vision therapy. "Show N removed" under that day brings it back.
   - A week with nothing in it fills itself the first time someone with the edit link opens it.
   - "Back to default" on a changed item lets Refresh rebuild it.
 - **Print** scales the type so the week fills one page, then opens the browser's print dialog.
@@ -63,7 +64,7 @@ One row per value: `kid | key | value | note`. A kid of `*` means everyone. Blan
 | `backend_url` | `*` | `https://script.google.com/…/exec` | The script's web app URL |
 | `name`, `order`, `color` | kid | `Ada`, `1`, `#2D6FD1` | Tab label, tab order, page colour |
 | `calendar` | kid | `Ada Calendar` | The kid's own calendar: appointments, trips |
-| `match` | kid | `Ada\|Addie\|3rd grade` | Words in a parent-calendar title that mean this kid (whole words, any case; default: her name) |
+| `match` | kid | `Ada\|Addie\|3rd grade\|A -` | Words in a parent-calendar title that mean this kid (whole words, any case; default: her name). A short form ending in `-`, like `A -`, counts only at the start of a title (`A- dentist`) |
 | `dismissal`, `dismissal_wed` | kid | `15:00`, `14:00` | School-out times |
 | `after_school` | kid | `Mon=ED; Fri=Carpool` | Dismissal-form default per weekday (`With <sibling>` works too) |
 | `badges` | kid | `Mon=Share day; Thu=PE day` | Chips on school days |
