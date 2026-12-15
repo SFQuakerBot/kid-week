@@ -238,6 +238,8 @@ try {
     return s.some((r, i) => s.some((q, j) => j > i && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1));
   }).length);
   check(!overlap, `print: no overlapping words in the school box (${overlap})`);
+  const squeezed = await p.evaluate(() => [...document.querySelectorAll('.strip .ha .k')].filter(k => k.scrollWidth > k.clientWidth + 1).length);
+  check(!squeezed, `print: the "after" label is never squeezed (${squeezed})`);
   await p.setViewportSize({ width: 1056, height: 816 });
   await p.screenshot({ path: path.join(OUT, 'print-view.png') });
   await p.emulateMedia({ media: 'screen' });
