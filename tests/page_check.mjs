@@ -155,6 +155,8 @@ try {
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
   const fsVar = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fs'));
   check(pages === 1, `print is one page (got ${pages}, scale ${fsVar})`);
+  const clipped = await p.evaluate(() => [...document.querySelectorAll('#week .day')].filter(d => d.scrollWidth > d.clientWidth + 1).map(d => d.dataset.date));
+  check(!clipped.length, 'print: nothing wider than its day column' + (clipped.length ? ': ' + clipped.join(', ') : ''));
   await p.setViewportSize({ width: 1056, height: 816 });
   await p.screenshot({ path: path.join(OUT, 'print-view.png') });
   await p.emulateMedia({ media: 'screen' });

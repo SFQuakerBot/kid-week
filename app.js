@@ -348,7 +348,11 @@ function wireEditor() {
 function prepPrint() {
   const root = document.documentElement, sheet = $('sheet'), target = 7.0 * 96;
   root.classList.add('pp');
-  const fits = fs => { root.style.setProperty('--fs', fs.toFixed(3)); return sheet.scrollHeight <= target; };
+  const days = [...document.querySelectorAll('#week .day')];
+  const fits = fs => {
+    root.style.setProperty('--fs', fs.toFixed(3));
+    return sheet.scrollHeight <= target && days.every(d => d.scrollWidth <= d.clientWidth + 1);
+  };
   let lo = 0.5, hi = 1.3;
   if (fits(hi)) return;
   if (!fits(lo)) return;
