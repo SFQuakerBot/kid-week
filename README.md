@@ -28,8 +28,13 @@ A weekly schedule page for kids. It shows each day's routines and after-school p
 - **Refresh** reads the calendars again and rebuilds the default rows. Edited, removed and added rows stay as they are.
   - A **removed** calendar appointment stays removed and is left out entirely: it no longer moves home time or counts as vision therapy. "Show N removed" under that day brings it back.
   - A week with nothing in it fills itself the first time someone with the edit link opens it.
+  - **Refresh on open:** a week that isn't over and was last checked more than an hour ago checks the calendars again, in the background, whenever the edit link opens it. Nothing checks on a schedule.
   - "Back to default" on a changed item lets Refresh rebuild it.
 - **Print** scales the type so the week fills one page, then opens the browser's print dialog.
+
+**Demo:** `…/kid-week/demo/` (linked quietly from the footer) shows the first kid's week, labelled DEMO. Anyone can drag, tick, add goals and undo there; nothing is saved (no calls to the Google script), the edit key is never used or shown, and a reload starts over.
+
+**Bookmark:** on the current week the address bar reads `…/kid-week/#k=<key>` (the week and kid appear only when they aren't the defaults), so bookmarking it always opens the current week, ready to edit (next week on Saturday and Sunday).
 
 Anyone with the page link can view and print. Only devices that opened the **edit link** (`…/kid-week/#k=<key>`; the key is kept in that browser) can change things.
 

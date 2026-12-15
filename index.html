@@ -14,6 +14,7 @@
 :root{color-scheme:light;--bg:#FFF9F0;--ink:#1F1A2E;--soft:#6B6380;--line:#E8DFD2;--card:#fff;--accent:#6C3FD1;
   --mon:#D9434E;--tue:#E0861A;--wed:#3A9A47;--thu:#2D7BC9;--fri:#8650B8;--sat:#D6488E;--sun:#14918A}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Nunito,system-ui,sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -34,6 +35,9 @@ h1{font:700 clamp(28px,4vw,42px)/1.05 Fredoka,Nunito,sans-serif;margin:0;letter-
 .status.err{color:#B42318}
 .banner{max-width:1500px;margin:6px auto 0;padding:0 16px}
 .banner p{margin:0;background:#FFF1B8;border-radius:12px;padding:10px 14px;font-weight:700;font-size:15px}
+.banner.demo p{background:#1F1A2E;color:#fff;border:3px dashed #FFC531}
+.demotag{background:#FFC531;color:#1F1A2E;font:800 15px Nunito,sans-serif;letter-spacing:1.5px;border-radius:8px;padding:4px 10px}
+.foot a{color:inherit;font-weight:800}
 #sheet{max-width:1500px;margin:0 auto;padding:10px 16px 24px}
 .ptitle{display:none}
 /* Each day is a subgrid of four rows (header, school box, list, add), so the
@@ -153,6 +157,7 @@ html.pp .ptitle{display:flex;align-items:baseline;gap:12px;margin:0 0 .5em}
 html.pp .ptitle h1{font-size:2.4em;color:var(--accent)}
 html.pp .ptitle .range{font-size:1.4em;color:var(--soft)}
 html.pp .ptitle .mot{margin-left:auto;font-weight:800;color:var(--soft)}
+html.pp .foot a{display:none}
 html.pp #week{grid-template-columns:repeat(7,minmax(0,1fr));column-gap:.45em}
 html.pp .day{box-shadow:none;border:1.5px solid #CFC6B8;border-radius:10px;break-inside:avoid}
 html.pp .day.today{box-shadow:none}
@@ -193,6 +198,7 @@ html.pp *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 <body>
 <header class="top"><div class="in">
   <h1 id="title">This week</h1>
+  <span class="demotag" id="demoTag" hidden>DEMO</span>
   <span class="range" id="range"></span>
   <span class="grow"></span>
   <nav class="pills" id="kids" aria-label="Whose week"></nav>

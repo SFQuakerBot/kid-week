@@ -14,7 +14,7 @@ const HIDE = new Set(['wake', 'bed', 'goaldef']);
 const DRAG = new Set(['writing', 'vt', 'custom', 'goal', 'morning', 'evening']);
 const canDrag = r => DRAG.has(r.kind) && !/-vtappt-/.test(r.id);
 const Q = 15; // minutes: drags snap to :00, :15, :30, :45
-const S = { rows: [], settings: { global: {}, kids: [] }, kid: null, monday: null, items: [], weather: {}, key: null, backend: '', school: null, busy: false };
+const S = { demo: false, rows: [], settings: { global: {}, kids: [] }, kid: null, monday: null, items: [], weather: {}, key: null, backend: '', school: null, busy: false };
 const SCHOOL_DATES = 'https://sffs-class-sites.github.io/class-sites/shared/important-dates/data.json';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: CONFIG.tz }).format(new Date());
@@ -113,6 +113,10 @@ async function loadWeather() {
   } catch { /* no weather is fine */ }
 }
 
+// Anyone in the demo can change things (nothing is saved); otherwise the edit link is needed.
+const editable = () => S.demo || !!(S.key && S.backend);
+const STALE_MS = 60 * 60 * 1000; // a week older than this is checked again when opened
+
 async function load() {
   status('Loading…');
   const from = S.monday, to = addDays(S.monday, 6), cacheKey = 'kw:week:' + from;
@@ -123,7 +127,7 @@ async function load() {
     ]);
     S.rows = settingsRows; S.items = items;
     store.set(cacheKey, JSON.stringify({ settingsRows, items }));
-    status(S.key ? '' : 'View only');
+    status(S.demo ? 'Demo: changes are not saved' : S.key ? '' : 'View only');
   } catch (e) {
     const c = JSON.parse(store.get(cacheKey) || 'null');
     if (c) { S.rows = c.settingsRows; S.items = c.items; status('Showing the copy saved on this device', true); }
@@ -132,12 +136,22 @@ async function load() {
   applySettings();
   render();
   loadWeather().then(render);
-  if (S.key && S.backend && !S.items.some(r => r.source === 'auto' || r.source === 'edited')) refresh(true);
-  else if (S.key && S.backend) S.items.filter(r => r.kind === 'goaldef' && r.source !== 'auto' && r.emoji === GOAL_EMOJI).forEach(iconJob);
+  if (S.demo) { S.demoBase = new Map(S.items.map(r => [r.id, r])); return; }
+  if (!S.key || !S.backend) return;
+  // Refresh on open: a new week fills itself in; a week checked more than an
+  // hour ago (and not over yet) checks the calendars again in the background.
+  // Refresh rewrites every default row, so the oldest default row's stamp is
+  // the last check (a tick changes one row's stamp, never the oldest).
+  const autos = S.items.filter(r => r.source === 'auto');
+  const last = autos.map(r => r.updated).filter(Boolean).sort()[0];
+  if (!autos.length && !S.items.some(r => r.source === 'edited')) refresh(true);
+  else if (addDays(S.monday, 6) >= today() && (!last || Date.now() - Date.parse(last) > STALE_MS)) refresh(false, true);
+  else S.items.filter(r => r.kind === 'goaldef' && r.source !== 'auto' && r.emoji === GOAL_EMOJI).forEach(iconJob);
 }
 
 function applySettings() {
   S.settings = readSettings(S.rows);
+  setTimeout(setUrl);
   S.backend = S.settings.global.backend_url || '';
   if (!S.kid || !S.settings.kids.some(k => k.id === S.kid)) S.kid = (S.settings.kids[0] || {}).id;
 }
@@ -148,7 +162,8 @@ const range = () => ({ from: S.monday, to: addDays(S.monday, 6) });
 // Undo: the last 10 changes made on this device (kept across reloads). Each
 // entry holds the rows as they were before the change, and the ids it created.
 const UNDO_MAX = 10;
-let UNDO = (() => { try { return JSON.parse(store.get('kw:undo') || '[]'); } catch { return []; } })();
+let UNDO = [];
+const keepUndo = () => { if (!S.demo) store.set('kw:undo', JSON.stringify(UNDO)); };
 function undoEntry(upserts, deletes) {
   const by = new Map(S.items.map(r => [r.id, r])), restore = [], remove = [];
   for (const u of upserts) { const b = by.get(u.id); if (b) restore.push(b); else remove.push(u.id); }
@@ -158,12 +173,12 @@ function undoEntry(upserts, deletes) {
 function pushUndo(e) {
   if (!e || (!e.restore.length && !e.remove.length)) return;
   UNDO = [...UNDO, e].slice(-UNDO_MAX);
-  store.set('kw:undo', JSON.stringify(UNDO));
+  keepUndo();
   drawUndo();
 }
 function drawUndo() {
   const b = $('undo');
-  b.hidden = !(S.key && S.backend);
+  b.hidden = !editable();
   b.disabled = S.busy || !UNDO.length;
   b.textContent = UNDO.length ? `↩️ Undo (${UNDO.length})` : '↩️ Undo';
 }
@@ -171,7 +186,7 @@ async function undo() {
   const e = UNDO.at(-1);
   if (!e || S.busy) return;
   UNDO = UNDO.slice(0, -1);
-  store.set('kw:undo', JSON.stringify(UNDO));
+  keepUndo();
   await save(e.restore, e.remove, false);
   toast('Undone');
 }
@@ -179,6 +194,16 @@ async function undo() {
 // undo: an entry to keep, false for none (undoing, icon swaps); default works it out now.
 async function save(upserts, deletes = [], undo) {
   const entry = undo === false ? null : undo || undoEntry(upserts, deletes);
+  if (S.demo) {
+    const stamp = new Date().toISOString(), byId = new Map(S.items.map(r => [r.id, r]));
+    upserts.forEach(u => byId.set(u.id, { ...u, updated: stamp }));
+    deletes.forEach(id => byId.delete(id));
+    S.items = [...byId.values()];
+    render();
+    status('Demo: changes are not saved');
+    pushUndo(entry);
+    return;
+  }
   busy(true, 'Saving…');
   try {
     const res = await api('save', { upserts, deletes, ...range() });
@@ -199,8 +224,8 @@ async function commit(upserts, deletes = [], undo) {
   await save(upserts, deletes, entry);
 }
 
-async function refresh(first) {
-  if (!S.key || !S.backend || S.busy) return;
+async function refresh(first, quiet) {
+  if (S.demo || !S.key || !S.backend || S.busy) return;
   busy(true, first ? 'Filling in the week from the calendars…' : 'Checking the calendars…');
   try {
     const { from, to } = range();
@@ -227,7 +252,7 @@ async function refresh(first) {
     // A Google script older than version 2 ignores parent_calendars.
     else if (S.settings.global.parent_calendars && !(ev.version >= 2)) warn = 'Updated, but your own calendar is not read yet: update the Google script (README, step "Updating the script")';
     status(warn || 'Updated from the calendars ✓', !!warn);
-    toast(first ? 'Week filled in' : 'Updated');
+    if (!quiet) toast(first ? 'Week filled in' : 'Updated');
   } catch (e) { status('Refresh failed: ' + e.message, true); }
   finally { busy(false); }
 }
@@ -241,10 +266,16 @@ function busy(on, msg) {
 
 // ---------- render ----------
 function render() {
+  // A background refresh can finish mid-drag; draw once the drag ends.
+  if (DR.on) { S.renderLater = true; return; }
+  S.renderLater = false;
   const kid = S.settings.kids.find(k => k.id === S.kid) || { name: 'Kid' };
   document.documentElement.style.setProperty('--accent', kid.color || '#6C3FD1');
   const title = `${kid.name || kid.id}'s week`;
-  $('title').textContent = title; $('ptitle').textContent = title; document.title = title;
+  $('title').textContent = title; $('ptitle').textContent = title + (S.demo ? ' (demo)' : '');
+  document.title = S.demo ? 'Demo: ' + title : title;
+  $('demoTag').hidden = !S.demo;
+  $('kids').hidden = S.demo;
   const end = addDays(S.monday, 6);
   const rng = S.monday.slice(5, 7) === end.slice(5, 7) ? `${md(S.monday)} – ${+end.slice(8)}` : `${md(S.monday)} – ${md(end)}`;
   $('range').textContent = rng; $('prange').textContent = rng + ', ' + end.slice(0, 4);
@@ -255,17 +286,22 @@ function render() {
     onclick: () => { S.kid = k.id; setUrl(); render(); },
   })));
 
-  const canEdit = !!(S.key && S.backend);
-  $('refresh').hidden = !S.key; $('refresh').disabled = S.busy || !S.backend;
+  const canEdit = editable();
+  $('refresh').hidden = !S.key || S.demo; $('refresh').disabled = S.busy || !S.backend;
   drawUndo();
-  const bn = S.key && !S.backend ? 'Editing and Refresh turn on once the Google script is set up (see the setup steps).' : '';
+  const bn = S.demo ? 'Demo: this is a copy of a real week. Drag things to another day or time, tick boxes, add a goal, try Undo. Nothing here is saved; reloading starts over.'
+    : S.key && !S.backend ? 'Editing and Refresh turn on once the Google script is set up (see the setup steps).' : '';
   $('banner').hidden = !bn; $('bannerText').textContent = bn;
+  $('banner').classList.toggle('demo', S.demo);
 
   const t = today();
   $('week').replaceChildren(...weekDates(S.monday).map(d => dayCard(d, d === t, canEdit)));
   renderTrack(kid, canEdit);
   const stamps = S.items.filter(r => r.kid === S.kid).map(r => r.updated).filter(Boolean).sort();
-  $('foot').textContent = stamps.length ? `Built from the family calendars. Last change ${new Date(stamps.at(-1)).toLocaleString('en-US', { timeZone: CONFIG.tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : '';
+  const when = stamps.length ? ` Last change ${new Date(stamps.at(-1)).toLocaleString('en-US', { timeZone: CONFIG.tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : '';
+  // The demo is linked only from here, quietly; the demo links nowhere back.
+  $('foot').replaceChildren(S.demo ? 'Demo of a weekly page built from a family\'s calendars. Nothing you change here is saved.'
+    : `Built from the family calendars.${when} `, S.demo ? '' : h('a', { href: 'demo/', target: '_blank', rel: 'noopener', text: 'See the demo' }));
 }
 
 function dayCard(d, isToday, canEdit) {
@@ -396,7 +432,7 @@ function placeGoal(g, count, min, firstIndex) {
 
 const GD = { goal: null };
 function openGoal(g) {
-  if (!S.key || !S.backend) return;
+  if (!editable()) return;
   GD.goal = g;
   const plan = g ? goalPlan(g) : { n: 3, min: 15 };
   $('gdTitle').textContent = g ? 'Change this goal' : 'A new goal for this week';
@@ -535,7 +571,7 @@ function timeAt(c, y) {
 function wireDrag() {
   const cancelPending = () => { if (DR.pending) { clearTimeout(DR.pending.timer); DR.pending = null; } };
   $('week').addEventListener('pointerdown', e => {
-    if (!S.key || !S.backend || DR.on || e.button > 0) return;
+    if (!editable() || DR.on || e.button > 0) return;
     const li = e.target.closest('.it.dr');
     if (!li || e.target.closest('.tick')) return;
     const r = S.items.find(x => x.id === li.dataset.id);
@@ -635,6 +671,7 @@ function endDrag(commitIt) {
   DR.ghost?.remove(); DR.line?.remove(); DR.ghost = DR.line = null;
   document.querySelectorAll('.day.target').forEach(x => x.classList.remove('target'));
   const r = DR.r, src = r.source === 'auto' ? 'edited' : r.source;
+  if (S.renderLater) render();
   if (!commitIt) { if (DR.mode === 'end' && DR.te) DR.te.textContent = r.end ? 'to ' + fmtTime(r.end) : ''; return; }
   if (DR.mode === 'move' && DR.target) {
     const { date, t } = DR.target, dur = durOf(r), time = toHHMM(t);
@@ -648,7 +685,7 @@ function endDrag(commitIt) {
 const ED = { row: null, date: null, emoji: '', color: '', picked: false, days: new Set() };
 
 function openEditor(row, date) {
-  if (!S.key || !S.backend) return;
+  if (!editable()) return;
   ED.row = row; ED.date = date || row.date; ED.picked = !!row; ED.days = new Set([ED.date]);
   ED.emoji = row ? row.emoji : '⭐'; ED.color = row ? row.color : '';
   $('edTitle').textContent = row ? 'Change' : `Add to ${weekday(ED.date)} ${md(ED.date)}`;
@@ -692,7 +729,12 @@ function wireEditor() {
     const r = ED.row; $('ed').close();
     if (r.source === 'custom') save([], [r.id]); else save([{ ...r, source: 'hidden' }]);
   };
-  $('edReset').onclick = async () => { const r = ED.row; $('ed').close(); await save([], [r.id]); refresh(); };
+  $('edReset').onclick = async () => {
+    const r = ED.row, base = S.demo && S.demoBase.get(r.id);
+    $('ed').close();
+    if (S.demo) { await save(base && base.source !== 'edited' ? [base] : [], base && base.source !== 'edited' ? [] : [r.id]); return; }
+    await save([], [r.id]); refresh();
+  };
   $('edForm').addEventListener('submit', e => {
     e.preventDefault();
     const title = $('edWhat').value.trim();
@@ -735,22 +777,35 @@ const endPrint = () => document.documentElement.classList.remove('pp');
 window.__kw = { prepPrint, endPrint, state: S };
 
 // ---------- navigation ----------
+// The week a plain link opens: this week, or next week on Saturday and Sunday.
+function defaultMonday() {
+  const t = today(), wd = weekday(t);
+  return wd === 'Sat' || wd === 'Sun' ? addDays(mondayOf(t), 7) : mondayOf(t);
+}
+
+// The address bar names the week and kid only when they are not the defaults,
+// so on the usual view it reads ".../kid-week/#k=…": a bookmark that always
+// opens the current week, ready to edit.
 function setUrl() {
   const u = new URL(location.href);
-  u.searchParams.set('week', S.monday); u.searchParams.set('kid', S.kid || '');
+  if (S.monday === defaultMonday()) u.searchParams.delete('week'); else u.searchParams.set('week', S.monday);
+  if (!S.kid || S.kid === (S.settings.kids[0] || {}).id) u.searchParams.delete('kid'); else u.searchParams.set('kid', S.kid);
   // The edit key stays in the address bar, so copying it gives an edit link.
-  history.replaceState(null, '', u.pathname + u.search + (S.key ? '#k=' + S.key : ''));
+  history.replaceState(null, '', u.pathname + u.search + (S.key && !S.demo ? '#k=' + S.key : ''));
 }
 function goWeek(monday) { S.monday = monday; setUrl(); load(); }
 
 function start() {
   const hk = /[#&]k=([\w-]+)/.exec(location.hash);
-  if (hk) { S.key = hk[1]; store.set('kw:key', S.key); }
+  S.demo = new URL(location.href).searchParams.has('demo');
+  if (S.demo) S.key = null; // the demo never uses or shows this device's edit key
+  else if (hk) { S.key = hk[1]; store.set('kw:key', S.key); }
   else S.key = store.get('kw:key');
+  if (!S.demo) try { UNDO = JSON.parse(store.get('kw:undo') || '[]'); } catch { UNDO = []; }
   const u = new URL(location.href), t = today(), wd = weekday(t);
   const week = u.searchParams.get('week');
-  S.monday = week && /^\d{4}-\d{2}-\d{2}$/.test(week) ? mondayOf(week) : (wd === 'Sat' || wd === 'Sun' ? addDays(mondayOf(t), 7) : mondayOf(t));
-  S.kid = u.searchParams.get('kid') || null;
+  S.monday = week && /^\d{4}-\d{2}-\d{2}$/.test(week) ? mondayOf(week) : defaultMonday();
+  S.kid = S.demo ? null : u.searchParams.get('kid') || null; // the demo shows the first kid
   $('prev').onclick = () => goWeek(addDays(S.monday, -7));
   $('next').onclick = () => goWeek(addDays(S.monday, 7));
   $('thisw').onclick = () => goWeek(mondayOf(today()));

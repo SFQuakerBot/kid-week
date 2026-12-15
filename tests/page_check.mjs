@@ -18,6 +18,7 @@ const OUT = process.argv[2] || path.join(ROOT, 'tests', 'out');
 fs.mkdirSync(OUT, { recursive: true });
 const BACKEND = 'https://script.google.com/macros/s/TEST/exec';
 const fails = [];
+let backendHits = 0;
 const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) fails.push(msg); };
 
 // ---- fake Google: Sheet tabs + Code.gs ----
@@ -91,6 +92,7 @@ async function page(browser, opts = {}) {
     if (url.startsWith(BASE) || url.startsWith('data:')) return route.continue();
     if (url.includes('docs.google.com/spreadsheets')) return route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: gviz(url) });
     if (url.startsWith(BACKEND)) {
+      backendHits++;
       const body = ctx.doPost({ postData: { contents: route.request().postData() || '{}' } });
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body });
     }
@@ -195,6 +197,12 @@ try {
 
   // 3b'. Undo: back step by step (the stretch, then the slide).
   check(/#k=testkey123$/.test(p.url()), `the address bar keeps the edit key, so a copied link can edit (${p.url().split('/').pop()})`);
+  const bm = await page(browser, { key: 'testkey123' });
+  await bm.p.goto(BASE + '#k=testkey123');
+  await bm.p.waitForFunction(() => document.querySelectorAll('.day').length === 7, null, { timeout: 15000 });
+  await bm.p.waitForTimeout(500);
+  check(/\/#k=testkey123$/.test(bm.p.url()), `on the current week the address is the plain edit link, good to bookmark (${bm.p.url().replace(BASE, '/')})`);
+  await bm.context.close();
   const endNow = itemRow('ada-2026-12-14-writing')[4], timeNow = itemRow('ada-2026-12-14-writing')[3];
   await p.locator('#undo').click(); await settle(); await p.waitForTimeout(300);
   check(itemRow('ada-2026-12-14-writing')[4] !== endNow && itemRow('ada-2026-12-14-writing')[3] === timeNow, `Undo takes back the stretched end (${endNow} to ${itemRow('ada-2026-12-14-writing')[4]})`);
@@ -337,6 +345,51 @@ try {
   check(await ph.p.evaluate(() => scrollY) !== y0 && !(await ph.p.evaluate(() => document.documentElement.classList.contains('dragging'))), 'phone: a quick swipe scrolls, it does not drag');
   await ph.p.screenshot({ path: path.join(OUT, 'phone-edit.png'), fullPage: true });
   check(!ph.errors.length, 'no page errors (phone, edit link)' + (ph.errors.length ? ': ' + ph.errors.join(' | ') : ''));
+
+  // 9. Refresh on open: a week last checked over an hour ago checks again by itself.
+  check(await p.locator('.foot a[href="demo/"]').count() === 1, 'the footer links to the demo');
+  const old = new Date(Date.now() - 2 * 3600e3).toISOString();
+  tabs.Items.forEach((r, i) => { if (i && r[9] === 'auto') r[12] = old; });
+  const ro = await page(browser, { key: 'testkey123' });
+  await ro.p.waitForFunction(() => /Updated from the calendars/.test(document.getElementById('status').textContent), null, { timeout: 15000 }).catch(() => {});
+  check(tabs.Items.filter((r, i) => i && r[9] === 'auto').every(r => r[12] > old), 'a week last checked 2 hours ago checks the calendars again on open');
+  const hitsFresh = backendHits;
+  const fresh = await page(browser, { key: 'testkey123' });
+  await fresh.p.waitForFunction(() => document.querySelectorAll('.day').length === 7, null, { timeout: 15000 });
+  await fresh.p.waitForTimeout(1500);
+  check(backendHits === hitsFresh, `a week checked just now is not checked again (${backendHits - hitsFresh} calls)`);
+
+  // 10. The demo: Annika's week, clearly labelled; changes stay on the page.
+  const sheetBefore = JSON.stringify(tabs.Items), hits0 = backendHits;
+  const dm = await page(browser, { key: 'testkey123' });
+  await dm.p.goto(BASE + 'demo/');
+  await dm.p.waitForFunction(() => document.querySelectorAll('.day').length === 7 && document.querySelector('.it.dr'), null, { timeout: 15000 });
+  check(/\?demo=1/.test(dm.p.url()) && !/#k=|testkey/.test(dm.p.url()), `demo/ opens the demo, without the edit key in the address (${dm.p.url().split('/').pop()})`);
+  await dm.p.goto(BASE + 'index.html?demo=1&week=2026-12-14');
+  await dm.p.waitForFunction(() => document.querySelectorAll('.day').length === 7 && document.querySelector('.it.dr'), null, { timeout: 15000 });
+  check(await dm.p.locator('#demoTag').isVisible() && /Demo: this is a copy/.test(await dm.p.locator('#banner').innerText()), 'the demo is labelled DEMO, with a banner');
+  check(await dm.p.locator('#kids').isHidden() && await dm.p.locator('#refresh').isHidden() && /Ada's week/.test(await dm.p.locator('#title').innerText()), "the demo shows one kid's week, no Refresh");
+  const dwr = dm.p.locator('.day[data-date="2026-12-15"] .it.dr').first();
+  const dwrId = await dwr.getAttribute('data-id');
+  const db = await dwr.boundingBox(), dTo = await dm.p.locator('.day[data-date="2026-12-17"] ul.items').boundingBox();
+  await dm.p.mouse.move(db.x + db.width / 2, db.y + db.height / 2); await dm.p.mouse.down();
+  for (let i = 1; i <= 12; i++) await dm.p.mouse.move(db.x + db.width / 2 + (dTo.x + 40 - db.x - db.width / 2) * i / 12, db.y + db.height / 2 + (dTo.y + 60 - db.y - db.height / 2) * i / 12);
+  if (process.env.KW_DEBUG) console.log('demo drag', dwrId, db, dTo, await dm.p.evaluate(() => document.documentElement.className));
+  await dm.p.mouse.up();
+  await dm.p.waitForTimeout(300);
+  if (process.env.KW_DEBUG) console.log('after', await dm.p.evaluate(id => document.querySelector(`[data-id="${id}"]`)?.closest('.day')?.dataset.date, dwrId), await dm.p.textContent('#status'));
+  check(await dm.p.locator(`.day[data-date="2026-12-17"] [data-id="${dwrId}"]`).count() === 1, 'demo: dragging works');
+  await dm.p.locator('.addgoal').click();
+  await dm.p.fill('#gdWhat', 'Practice violin');
+  await dm.p.locator('#gdSave').click();
+  await dm.p.waitForFunction(() => /🎻/.test(document.querySelector('.track').textContent), null, { timeout: 10000 }).catch(() => {});
+  check(/🎻/.test(await dm.p.locator('.track').innerText()), 'demo: adding a goal works, icon and all');
+  await dm.p.locator('#undo').click(); await dm.p.locator('#undo').click();
+  await dm.p.waitForTimeout(300);
+  check(!/violin/.test(await dm.p.locator('.track').innerText()) && await dm.p.locator(`.day[data-date="2026-12-15"] [data-id="${dwrId}"]`).count() === 1, 'demo: Undo works');
+  check(JSON.stringify(tabs.Items) === sheetBefore && backendHits === hits0, `demo: nothing reached the Sheet or the script (${backendHits - hits0} calls)`);
+  check(!dm.errors.length, 'no page errors (demo)' + (dm.errors.length ? ': ' + dm.errors.join(' | ') : ''));
+  await dm.p.screenshot({ path: path.join(OUT, 'demo.png'), fullPage: true });
 } finally {
   await browser.close();
   server.close();
